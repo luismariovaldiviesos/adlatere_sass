@@ -16,7 +16,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register()
     {
-        $gateway = config('services.payments.default', 'paypal');
+        $gateway = config('services.payments.default', 'payphone');
         $gatewayClass = $gateway === 'payphone'
             ? \App\Services\Payments\PayphoneService::class
             : \App\Services\Payments\PayPalService::class;

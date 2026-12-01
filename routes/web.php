@@ -27,8 +27,11 @@ Route::domain('{domain}')->where(['domain' => $centralRegex])->group(function ()
     Route::get('/payment/response', [\App\Http\Controllers\PaymentController::class, 'response'])->name('payment.response');
     Route::get('/payment/cancel', [\App\Http\Controllers\PaymentController::class, 'cancel'])->name('payment.cancel');
 
-    Route::get('/payment/paypal/simulate', [\App\Http\Controllers\PaymentController::class, 'paypalSimulate'])->name('payment.paypal.simulate');
-    Route::post('/payment/paypal/simulate/approve', [\App\Http\Controllers\PaymentController::class, 'paypalSimulateApprove'])->name('payment.paypal.simulate.approve');
+    Route::get('/payment/simulate', [\App\Http\Controllers\PaymentController::class, 'simulate'])->name('payment.simulate');
+    Route::post('/payment/simulate/approve', [\App\Http\Controllers\PaymentController::class, 'simulateApprove'])->name('payment.simulate.approve');
+
+    Route::get('/payment/paypal/simulate', [\App\Http\Controllers\PaymentController::class, 'simulate'])->name('payment.paypal.simulate');
+    Route::post('/payment/paypal/simulate/approve', [\App\Http\Controllers\PaymentController::class, 'simulateApprove'])->name('payment.paypal.simulate.approve');
     Route::get('/payment/paypal/return', [\App\Http\Controllers\PaymentController::class, 'paypalReturn'])->name('payment.paypal.return');
     Route::get('/payment/paypal/cancel', [\App\Http\Controllers\PaymentController::class, 'paypalCancel'])->name('payment.paypal.cancel');
 

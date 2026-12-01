@@ -9,134 +9,198 @@ class PayphoneService implements PaymentGatewayInterface
 {
     protected $baseUrl;
     protected $token;
-    protected $isSandbox;
+    protected $storeId;
 
     public function __construct()
     {
-        $this->isSandbox = config('services.payphone.mode') === 'sandbox';
-        
         $this->baseUrl = 'https://pay.payphonetodoesposible.com/api';
-            
         $this->token = config('services.payphone.token');
+        $this->storeId = config('services.payphone.store_id');
     }
 
     public function preparePayment(float $amount, string $reference, array $clientData): array
     {
-        // Sandbox bypass for testing without real API call if needed
-        // But the requirements asked to use the Real Sandbox.
-        // We will implement the real API call.
+        if (empty($this->token)) {
+            return [
+                'success' => false,
+                'message' => 'Payphone no está configurado: falta PAYPHONE_TOKEN.',
+            ];
+        }
 
-        $amountInCents = (int) ($amount * 100);
-        // Payphone requires tax separate. Assiming $amount includes tax for now or 0 tax for SaaS.
-        // Let's assume 0 tax for simplicity or calculate if needed.
-        $tax = 0; 
-        $amountWithTax = 0;
-        $amountWithoutTax = $amountInCents; 
-        
-        // Sanitize Phone: Keep only digits
+        if ($amount <= 0) {
+            return [
+                'success' => false,
+                'message' => 'Payphone no procesa montos menores o iguales a cero.',
+            ];
+        }
+
+        $amountInCents = (int) round($amount * 100);
+
         $cleanPhone = preg_replace('/[^0-9]/', '', $clientData['phone'] ?? '');
-        
-        // Formateo para Payphone Ecuador: Debe empezar con 593 y tener 12 dígitos
-        // Si empieza con 0 y tiene 10 dígitos (ej: 0987505655 -> 593987505655)
+
         if (str_starts_with($cleanPhone, '0') && strlen($cleanPhone) === 10) {
             $cleanPhone = '593' . substr($cleanPhone, 1);
         }
-        
-        // Si tiene 9 dígitos (ej: 987505655 -> 593987505655)
+
         if (!str_starts_with($cleanPhone, '593') && strlen($cleanPhone) === 9) {
             $cleanPhone = '593' . $cleanPhone;
         }
 
-        // Validación final de seguridad
-        if (strlen($cleanPhone) < 10) {
-             $cleanPhone = '593999999999';
+        $documentId = preg_replace('/[^0-9]/', '', $clientData['ci'] ?? '');
+        $identificationType = strlen($documentId) === 13 ? 2 : 1;
+
+        $baseUrl = rtrim((string) config('app.url'), '/');
+
+        if (!app()->environment('local') && !str_starts_with($baseUrl, 'https://')) {
+            $baseUrl = 'https://' . preg_replace('#^https?://#', '', $baseUrl);
         }
-        
-        Log::info('Payphone Payload Prep', [
-            'original_phone' => $clientData['phone'] ?? 'null',
-            'sent_phone' => $cleanPhone
-        ]);
+
+        $responseUrl = $baseUrl . '/payment/response';
+        $cancellationUrl = $baseUrl . '/payment/cancel';
 
         $payload = [
             'amount' => $amountInCents,
-            'amountWithoutTax' => $amountWithoutTax,
+            'amountWithoutTax' => $amountInCents,
             'amountWithTax' => 0,
             'tax' => 0,
+            'service' => 0,
+            'tip' => 0,
             'clientTransactionId' => $reference,
+            'reference' => $clientData['reference'] ?? 'Suscripción Adlatere',
             'currency' => 'USD',
+            'responseUrl' => $responseUrl,
+            'cancellationUrl' => $cancellationUrl,
             'email' => $clientData['email'],
-            'responseUrl' => $this->isSandbox ? route('payment.response') : 'https://facta.ec/payment/response',
-            'cancellationUrl' => $this->isSandbox ? route('payment.cancel') : 'https://facta.ec/payment/cancel',
+            'lang' => 'es',
+            'timeZone' => -5,
         ];
 
-        Log::info('[PAYPHONE_REQUEST] Payload:', $payload);
+        if (strlen($cleanPhone) >= 10) {
+            $payload['phoneNumber'] = '+' . $cleanPhone;
+        }
+
+        if ($documentId !== '') {
+            $payload['documentId'] = $documentId;
+            $payload['identificationType'] = $identificationType;
+        }
+
+        if (!empty($this->storeId)) {
+            $payload['storeId'] = $this->storeId;
+        } else {
+            Log::warning('[PAYPHONE_CONFIG] PAYPHONE_STORE_ID no está configurado.');
+        }
+
+        Log::info('[PAYPHONE_REQUEST] Preparando pago', [
+            'clientTransactionId' => $reference,
+            'amount' => $amountInCents,
+            'responseUrl' => $responseUrl,
+            'storeId_configured' => !empty($this->storeId),
+        ]);
 
         try {
             $response = Http::withToken($this->token)
+                ->acceptJson()
+                ->timeout(30)
                 ->post("{$this->baseUrl}/button/Prepare", $payload);
 
             if ($response->successful()) {
                 $data = $response->json();
-                Log::info('[PAYPHONE_RESPONSE] Success Body:', ['full_response' => $response->body()]);
-                
-                // Try to get a valid payment URL
                 $url = $data['payWithCard'] ?? ($data['payWithPayPhone'] ?? null);
+
+                if (!$url) {
+                    Log::error('[PAYPHONE_RESPONSE] Sin URL de pago', ['body' => $response->body()]);
+
+                    return [
+                        'success' => false,
+                        'message' => 'Payphone no devolvió una URL de pago.',
+                    ];
+                }
+
+                Log::info('[PAYPHONE_RESPONSE] Pago preparado', [
+                    'paymentId' => $data['paymentId'] ?? null,
+                ]);
 
                 return [
                     'success' => true,
-                    'paymentId' => $data['paymentId'],
-                    'url' => $url, 
-                    'message' => 'Payment prepared successfully'
-                ];
-            } else {
-                Log::error('[PAYPHONE_RESPONSE] Error:', [
-                    'status' => $response->status(),
-                    'body' => $response->body()
-                ]);
-                return [
-                    'success' => false,
-                    'message' => 'Error communicating with Payphone: ' . $response->body()
+                    'paymentId' => $data['paymentId'] ?? null,
+                    'url' => $url,
+                    'message' => 'Payment prepared successfully',
                 ];
             }
 
-        } catch (\Exception $e) {
-            Log::error('Payphone Exception', ['error' => $e->getMessage()]);
+            Log::error('[PAYPHONE_RESPONSE] Error:', [
+                'status' => $response->status(),
+                'body' => $response->body(),
+            ]);
+
             return [
                 'success' => false,
-                'message' => 'Exception: ' . $e->getMessage()
+                'message' => 'Error comunicando con Payphone: ' . $response->body(),
+            ];
+        } catch (\Throwable $e) {
+            Log::error('[PAYPHONE_EXCEPTION]', ['error' => $e->getMessage()]);
+
+            return [
+                'success' => false,
+                'message' => 'Error de conexión con Payphone: ' . $e->getMessage(),
             ];
         }
     }
 
     public function confirmPayment(string $id, string $clientTxId): array
     {
+        if (empty($this->token)) {
+            return [
+                'success' => false,
+                'message' => 'Payphone no está configurado: falta PAYPHONE_TOKEN.',
+            ];
+        }
+
         try {
             $response = Http::withToken($this->token)
-                ->post("{$this->baseUrl}/button/Confirm", [
-                    'id' => $id,
-                    'clientTxId' => $clientTxId
+                ->acceptJson()
+                ->timeout(30)
+                ->post("{$this->baseUrl}/button/V2/Confirm", [
+                    'id' => (int) $id,
+                    'clientTxId' => $clientTxId,
                 ]);
 
             if ($response->successful()) {
                 $data = $response->json();
-                Log::info('Payphone Confirm Success', ['data' => $data]);
+                Log::info('[PAYPHONE_CONFIRM] Respuesta', [
+                    'statusCode' => $data['statusCode'] ?? null,
+                    'transactionStatus' => $data['transactionStatus'] ?? null,
+                    'clientTransactionId' => $data['clientTransactionId'] ?? null,
+                ]);
+
                 return [
                     'success' => true,
-                    'data' => $data // Contains clientName, phoneNumber, etc.
-                ];
-            } else {
-                Log::error('Payphone Confirm Error', ['response' => $response->body()]);
-                return [
-                    'success' => false,
-                    'message' => 'Error confirming payment: ' . $response->body()
+                    'data' => $data,
                 ];
             }
-        } catch (\Exception $e) {
-            Log::error('Payphone Confirm Exception', ['error' => $e->getMessage()]);
+
+            Log::error('[PAYPHONE_CONFIRM] Error', [
+                'status' => $response->status(),
+                'body' => $response->body(),
+            ]);
+
             return [
                 'success' => false,
-                'message' => 'Exception: ' . $e->getMessage()
+                'message' => 'Error confirmando el pago: ' . $response->body(),
+            ];
+        } catch (\Throwable $e) {
+            Log::error('[PAYPHONE_CONFIRM] Excepción', ['error' => $e->getMessage()]);
+
+            return [
+                'success' => false,
+                'message' => 'Error de conexión confirmando el pago: ' . $e->getMessage(),
             ];
         }
+    }
+
+    public function isApproved(array $data): bool
+    {
+        return (int) ($data['statusCode'] ?? 0) === 3
+            || strcasecmp((string) ($data['transactionStatus'] ?? ''), 'Approved') === 0;
     }
 }

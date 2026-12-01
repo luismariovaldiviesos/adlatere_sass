@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use App\Models\Plan;
 use App\Models\Tenant;
 use App\Models\PaymentHistory;
 use Illuminate\Support\Facades\Log;
@@ -11,106 +12,135 @@ class PaymentController extends Controller
 {
     public function response(Request $request)
     {
-        // Payphone redirects here with ?id={paymentId}&clientTransactionId={clientTransactionId}
-        $paymentId = $request->query('id');
-        $clientTxId = $request->query('clientTransactionId');
+        $paymentId = (string) $request->query('id');
+        $clientTxId = (string) $request->query('clientTransactionId');
 
         Log::info('[PAYPHONE_RESPONSE] Incoming:', [
             'id' => $paymentId,
-            'clientTransactionId' => $clientTxId
+            'clientTransactionId' => $clientTxId,
         ]);
-        
-        // Handle "tenant_id---timestamp" format to ensure uniqueness in Payphone
-        $start_delimiter = strpos($clientTxId, '---');
-        if ($start_delimiter !== false) {
-             $tenantId = substr($clientTxId, 0, $start_delimiter);
-        } else {
-             $tenantId = $clientTxId;
-        }
 
-        if (!$paymentId || !$clientTxId) {
-            // Check for specific error message from Payphone
+        if ($paymentId === '' || $clientTxId === '') {
             $errorMsg = $request->query('msg') ?? $request->query('message');
+
             if ($errorMsg) {
-                return redirect('/')->with('error', 'Payphone Error: ' . urldecode($errorMsg));
+                return redirect('/')->with('error', 'Payphone: ' . urldecode($errorMsg));
             }
+
             return redirect('/')->with('error', 'Respuesta de pago inválida.');
         }
 
-        // Ideally call Payphone "Confirm" API here to verify status.
-        // For MVP/Sandbox: assume success if ID exists, or rely on Payphone status.
-        // Let's activate the tenant.
+        $tenantId = $this->tenantIdFromReference($clientTxId);
+        $tenant = $tenantId ? Tenant::find($tenantId) : null;
 
-        $tenant = Tenant::find($tenantId);
-        if ($tenant) {
-            // 1. LOG PAYMENT RECORD (PRIORITY)
-            // We do this first so the Admin sees the transaction even if setup fails.
-            try {
-                $existingPayment = PaymentHistory::where('stripe_id', $paymentId)->first();
-                if (!$existingPayment) {
-                    Log::info('[PAYMENT_SUCCESS] Logging payment history record: ' . $paymentId);
-                    $payphoneService = new \App\Services\Payments\PayphoneService();
-                    $verification = $payphoneService->confirmPayment($paymentId, $clientTxId);
-                    $payphoneData = $verification['success'] ? $verification['data'] : [];
-
-                    PaymentHistory::create([
-                        'tenant_id' => $tenant->id,
-                        'amount' => $tenant->amount ? $tenant->amount * 100 : 0, 
-                        'stripe_id' => $paymentId,
-                        'payment_data' => array_merge([
-                            'clientTransactionId' => $clientTxId,
-                            'gateway' => 'payphone'
-                        ], $payphoneData)
-                    ]);
-                    Log::info('[PAYMENT_SUCCESS] Payment History Logged Successfully');
-                }
-            } catch (\Exception $e) {
-                Log::error('[PAYMENT_SUCCESS] Could not log payment history: ' . $e->getMessage());
-            }
-
-            // 2. Handle RENEWAL (Status 1)
-            if ($tenant->status == 1) {
-                Log::info('[PAYMENT_SUCCESS] Handling RENEWAL for active tenant: ' . $tenant->id);
-                
-                // Update bill_date: add 1 month (30 days)
-                $currentBillDate = $tenant->bill_date ? \Carbon\Carbon::parse($tenant->bill_date) : now();
-                $newBillDate = $currentBillDate->gt(now()) ? $currentBillDate->addMonth() : now()->addMonth();
-                
-                $tenant->update([
-                    'bill_date' => $newBillDate,
-                    'last_payment_date' => now(),
-                    'next_payment_due' => $newBillDate
-                ]);
-
-                Log::info('[PAYMENT_SUCCESS] Renewal Complete. New bill date: ' . $newBillDate);
-                $domain = $tenant->domains->first()->domain;
-                return redirect($this->tenantUrl($domain, '/dash'))->with('success', 'Tu suscripción ha sido renovada exitosamente hasta el ' . $newBillDate->format('d/m/Y'));
-            }
-
-            // 3. Handle NEW REGISTRATION (Status 0)
-            $pending = $tenant->pending_data;
-            if (is_string($pending)) {
-                $pending = json_decode($pending, true);
-            }
-
-            if ($pending && is_array($pending)) {
-                $setupService = new \App\Services\TenantSetupService();
-                $success = $setupService->finalize($tenant, $pending);
-                
-                if (!$success) {
-                    return redirect('/')->with('error', 'Pago procesado, pero hubo un error configurando tu sistema. Contacta a soporte.');
-                }
-            } else {
-                Log::warning('[PAYMENT_SUCCESS] No pending data found for registration tenant: ' . $tenantId);
-                $tenant->update(['status' => 1]);
-            }
-            
-            $domain = $tenant->domains->first()->domain ?? '/';
-            Log::info('[PAYMENT_SUCCESS] Registration Process Finished. Redirecting user.');
-            return redirect($this->tenantUrl($domain, '/login'))->with('success', 'Pago exitoso. Bienvenido!');
+        if (!$tenant) {
+            return redirect('/')->with('error', 'Tenant no encontrado.');
         }
 
-        return redirect('/')->with('error', 'Tenant no encontrado.');
+        $payphone = new \App\Services\Payments\PayphoneService();
+        $verification = $payphone->confirmPayment($paymentId, $clientTxId);
+
+        if (!$verification['success']) {
+            Log::error('[PAYMENT_VERIFY_ERROR]', [
+                'tenant' => $tenant->id,
+                'paymentId' => $paymentId,
+                'message' => $verification['message'] ?? 'Error desconocido',
+            ]);
+
+            return redirect('/')->with('error', 'No se pudo verificar el pago con Payphone. No se activó el espacio.');
+        }
+
+        $payphoneData = $verification['data'] ?? [];
+
+        if (!$payphone->isApproved($payphoneData)) {
+            Log::warning('[PAYMENT_NOT_APPROVED]', [
+                'tenant' => $tenant->id,
+                'paymentId' => $paymentId,
+                'statusCode' => $payphoneData['statusCode'] ?? null,
+                'transactionStatus' => $payphoneData['transactionStatus'] ?? null,
+            ]);
+
+            return redirect('/')->with('error', 'El pago no fue aprobado por Payphone.');
+        }
+
+        $paidAmount = (int) ($payphoneData['amount'] ?? 0);
+        $expectedAmount = (int) round(((float) $tenant->amount) * 100);
+
+        if ($paidAmount > 0 && $expectedAmount > 0 && $paidAmount !== $expectedAmount) {
+            Log::error('[PAYMENT_AMOUNT_MISMATCH]', [
+                'tenant' => $tenant->id,
+                'paymentId' => $paymentId,
+                'paid' => $paidAmount,
+                'expected' => $expectedAmount,
+            ]);
+
+            return redirect('/')->with('error', 'El monto pagado no coincide con el plan. Contacta a soporte.');
+        }
+
+        $returnedClientTxId = (string) ($payphoneData['clientTransactionId'] ?? $clientTxId);
+        if ($returnedClientTxId !== $clientTxId) {
+            Log::error('[PAYMENT_REFERENCE_MISMATCH]', [
+                'tenant' => $tenant->id,
+                'paymentId' => $paymentId,
+                'expected' => $clientTxId,
+                'returned' => $returnedClientTxId,
+            ]);
+
+            return redirect('/')->with('error', 'La referencia del pago no coincide. Contacta a soporte.');
+        }
+
+        try {
+            $existingPayment = PaymentHistory::where('stripe_id', $paymentId)->first();
+
+            if (!$existingPayment) {
+                PaymentHistory::create([
+                    'tenant_id' => $tenant->id,
+                    'amount' => $paidAmount ?: ($tenant->amount ? (int) round($tenant->amount * 100) : 0),
+                    'stripe_id' => $paymentId,
+                    'payment_data' => array_merge([
+                        'clientTransactionId' => $clientTxId,
+                        'gateway' => 'payphone',
+                    ], $payphoneData),
+                ]);
+            }
+        } catch (\Throwable $e) {
+            Log::error('[PAYMENT_HISTORY_ERROR]', [
+                'tenant' => $tenant->id,
+                'paymentId' => $paymentId,
+                'error' => $e->getMessage(),
+            ]);
+
+            return redirect('/')->with('error', 'El pago se verificó, pero no se pudo registrar. Contacta a soporte.');
+        }
+
+        if ((int) $tenant->status === 1) {
+            if ($existingPayment) {
+                return redirect($this->tenantUrl(optional($tenant->domains->first())->domain, '/dash'))
+                    ->with('success', 'Este pago ya fue registrado.');
+            }
+
+            $plan = $this->planForTenant($tenant);
+            $days = $plan ? $plan->durationDays() : 30;
+            $currentBillDate = $tenant->bill_date
+                ? \Carbon\Carbon::parse($tenant->bill_date)
+                : now();
+            $newBillDate = $currentBillDate->gt(now())
+                ? $currentBillDate->copy()->addDays($days)
+                : now()->addDays($days);
+
+            $tenant->update([
+                'bill_date' => $newBillDate,
+                'last_payment_date' => now(),
+                'next_payment_due' => $newBillDate,
+            ]);
+
+            Log::info('[PAYMENT_SUCCESS] Renewal Complete. New bill date: ' . $newBillDate);
+
+            return redirect($this->tenantUrl(optional($tenant->domains->first())->domain, '/dash'))
+                ->with('success', 'Tu suscripción ha sido renovada hasta el ' . $newBillDate->format('d/m/Y'));
+        }
+
+        return $this->finalizePendingTenant($tenant);
     }
 
     public function cancel(Request $request)
@@ -126,33 +156,32 @@ class PaymentController extends Controller
         Log::info('[RENEWAL_START] Attempt for tenant: ' . $tenantId);
         $tenant = Tenant::findOrFail($tenantId);
         
-        // Determinar monto según el plan (Búsqueda robusta)
-        $plan = \App\Models\Plan::where('name', $tenant->suscription_type)->first();
-        if (!$plan) {
-            $plan = \App\Models\Plan::where('name', 'LIKE', $tenant->suscription_type)->first();
-        }
-        
-        $amount = $plan ? $plan->price : 0;
+        $plan = $this->planForTenant($tenant);
+        $amount = $plan ? (float) $plan->price : 0;
 
         if ($amount <= 0) {
             Log::warning('[RENEWAL_ERROR] Plan price not found or 0', [
                 'tenant' => $tenant->id,
-                'plan' => $tenant->suscription_type
+                'plan' => $tenant->suscription_type,
             ]);
-            return back()->with('error', "No se pudo determinar el precio para el plan: {$tenant->suscription_type}. Por favor, contacta a soporte.");
+
+            return back()->with('error', "No se pudo determinar el precio para el plan: {$tenant->suscription_type}. Contacta a soporte.");
         }
 
-        $paymentGateway = app(\App\Services\Payments\PaymentGatewayInterface::class);
-        
-        // Identificador de transacción único: tenantId + timestamp
-        $clientTxId = $tenant->id . '---' . time();
+        $paymentGateway = new \App\Services\Payments\PayphoneService();
+        $clientTxId = substr($tenant->id, 0, 35) . '---' . time();
 
         $pending = $tenant->pending_data;
+        if (is_string($pending)) {
+            $pending = json_decode($pending, true);
+        }
+
         $clientData = [
             'email' => $pending['admin_email'] ?? ($tenant->email ?? 'pago@adlatere.ec'),
-            'phone' => $pending['admin_phone'] ?? '0999999999',
-            'ci' => $pending['admin_ci'] ?? '9999999999',
-            'name' => $tenant->name
+            'phone' => $pending['admin_phone'] ?? null,
+            'ci' => $pending['admin_ci'] ?? null,
+            'name' => $tenant->name,
+            'reference' => 'Renovación Adlatere - ' . $tenant->suscription_type,
         ];
 
         $response = $paymentGateway->preparePayment($amount, $clientTxId, $clientData);
@@ -164,41 +193,49 @@ class PaymentController extends Controller
         return back()->with('error', 'Error del pasarela de pago: ' . ($response['message'] ?? 'Desconocido'));
     }
 
-    public function paypalSimulate(Request $request)
+    public function simulate(Request $request)
     {
         $reference = (string) $request->query('reference');
-        $amount = (float) $request->query('amount', 0);
-        $tenantId = $this->tenantIdFromReference($reference);
-        $tenant = $tenantId ? Tenant::find($tenantId) : null;
+        $tenant = $this->tenantFromSimulationReference($reference);
 
         if (!$tenant) {
-            return redirect('/')->with('error', 'No se encontró el despacho para simular el pago.');
+            return redirect('/')->with('error', 'No se encontró un plan de prueba válido para simular.');
         }
+
+        if ((int) $tenant->status === 1) {
+            return redirect($this->tenantUrl(optional($tenant->domains->first())->domain, '/dash'))
+                ->with('success', 'Este espacio ya está activo.');
+        }
+
+        $plan = $this->planForTenant($tenant);
 
         return view('payments.paypal-simulate', [
             'tenant' => $tenant,
             'reference' => $reference,
-            'amount' => $amount,
+            'amount' => $plan ? (float) $plan->price : 0,
         ]);
     }
 
-    public function paypalSimulateApprove(Request $request)
+    public function simulateApprove(Request $request)
     {
         $reference = (string) $request->input('reference');
-        $tenantId = $this->tenantIdFromReference($reference);
-        $tenant = $tenantId ? Tenant::find($tenantId) : null;
+        $tenant = $this->tenantFromSimulationReference($reference);
 
         if (!$tenant) {
-            return redirect('/')->with('error', 'No se encontró el despacho para simular el pago.');
+            return redirect('/')->with('error', 'No se encontró un plan de prueba válido para simular.');
         }
 
-        $orderId = 'SIM-' . strtoupper(substr(hash('sha256', $reference . microtime(true)), 0, 18));
+        if ((int) $tenant->status === 1) {
+            return redirect($this->tenantUrl(optional($tenant->domains->first())->domain, '/dash'))
+                ->with('success', 'Este espacio ya está activo.');
+        }
 
-        return redirect()->route('payment.paypal.return', [
-            'domain' => request()->getHost(),
+        $paymentId = 'SIM-' . strtoupper(substr(hash('sha256', $reference . microtime(true)), 0, 18));
+
+        return $this->completeTenantPayment($tenant, 'simulator', $paymentId, [
+            'gateway' => 'simulator',
             'reference' => $reference,
-            'token' => $orderId,
-            'simulated' => 1,
+            'simulated' => true,
         ]);
     }
 
@@ -308,6 +345,77 @@ class PaymentController extends Controller
         return $delimiter === false ? $reference : substr($reference, 0, $delimiter);
     }
 
+    private function tenantFromSimulationReference(string $reference): ?Tenant
+    {
+        $tenantId = $this->tenantIdFromReference($reference);
+        $tenant = $tenantId ? Tenant::find($tenantId) : null;
+
+        if (!$tenant) {
+            return null;
+        }
+
+        $plan = $this->planForTenant($tenant);
+
+        if (!$plan || !$plan->usesSimulator()) {
+            Log::warning('[SIMULATION_REJECTED]', [
+                'tenant' => $tenant->id,
+                'plan' => $tenant->suscription_type,
+            ]);
+
+            return null;
+        }
+
+        return $tenant;
+    }
+
+    private function planForTenant(Tenant $tenant): ?Plan
+    {
+        $plan = Plan::where('name', $tenant->suscription_type)->first();
+
+        if (!$plan) {
+            $plan = Plan::where('name', 'LIKE', $tenant->suscription_type)->first();
+        }
+
+        return $plan;
+    }
+
+    private function finalizePendingTenant(Tenant $tenant)
+    {
+        $pending = $tenant->pending_data;
+        if (is_string($pending)) {
+            $pending = json_decode($pending, true);
+        }
+
+        if ($pending && is_array($pending)) {
+            $setupService = new \App\Services\TenantSetupService();
+            $success = $setupService->finalize($tenant, $pending);
+
+            if (!$success) {
+                return redirect('/')->with('error', 'Pago procesado, pero hubo un error configurando tu sistema. Contacta a soporte.');
+            }
+        } else {
+            Log::warning('[PAYMENT_SUCCESS] No pending data found for registration tenant: ' . $tenant->id);
+            $tenant->update(['status' => 1]);
+        }
+
+        $domain = optional($tenant->domains->first())->domain;
+
+        if (app()->environment('local') && $domain) {
+            $hosts = app(\App\Services\LocalHostsService::class)->ensure($domain);
+            if (!$hosts['ok']) {
+                return redirect()->route('registration.complete', [
+                    'domain' => request()->getHost(),
+                    'tenant' => $tenant->id,
+                ]);
+            }
+        }
+
+        Log::info('[PAYMENT_SUCCESS] Registration Process Finished. Redirecting user.');
+
+        return redirect($this->tenantUrl($domain, '/login'))
+            ->with('success', 'Pago exitoso. ¡Bienvenido!');
+    }
+
     private function completeTenantPayment(Tenant $tenant, string $gateway, string $paymentId, array $paymentData = [])
     {
         try {
@@ -375,8 +483,12 @@ class PaymentController extends Controller
             ->with('success', 'Pago exitoso. Tu espacio está listo.');
     }
 
-    private function tenantUrl(string $domain, string $path = ''): string
+    private function tenantUrl(?string $domain, string $path = ''): string
     {
+        if (!$domain) {
+            return url($path ?: '/');
+        }
+
         $scheme = parse_url((string) config('app.url'), PHP_URL_SCHEME)
             ?: (request()->isSecure() ? 'https' : 'http');
 

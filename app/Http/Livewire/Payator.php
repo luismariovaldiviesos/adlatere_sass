@@ -4,13 +4,9 @@ namespace App\Http\Livewire;
 
 use Carbon\Carbon;
 use App\Models\Plan;
-use App\Models\User;
 use App\Models\Tenant;
 use Livewire\Component;
 use Illuminate\Support\Str;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Log;
 
 // Placeholder for VerifyEmail if it doesn't exist yet, avoiding verify error.
@@ -110,70 +106,49 @@ class Payator extends Component
                 ]
             ]);
 
-            // 4. Process Payment (SETUP DEFERRED until PaymentController@response)
+            $shortTenant = substr($this->tenant_id, 0, 35);
+            $reference = $shortTenant . '---' . time();
+
+            // 4. Los planes gratuitos usan el simulador; los pagados van a Payphone.
             if ($this->amount > 0) {
                 try {
-                    $paymentService = app(\App\Services\Payments\PaymentGatewayInterface::class);
-                    // Ensure clientTransactionId is max 50 chars (Payphone Limit)
-                    // tenant_id can be up to 50 chars. We need to append unique suffix.
-                    // Strategy: Truncate tenant_id to 35 chars, append 10 digit timestamp + 3 chars separator = 48 chars.
-                    $shortTenant = substr($this->tenant_id, 0, 35);
-                    $reference = $shortTenant . '---' . time();
-                    
+                    $paymentService = new \App\Services\Payments\PayphoneService();
+
                     $response = $paymentService->preparePayment(
-                        $this->amount, 
+                        $this->amount,
                         $reference,
                         [
-                            'email' => $this->email, 
-                            'phone' => $this->phone ?? '0999999999', 
-                            'ci' => $this->ci, 
-                            'name' => $this->company_name
+                            'email' => $this->email,
+                            'phone' => $this->phone,
+                            'ci' => $this->ci,
+                            'name' => $this->company_name,
+                            'reference' => 'Adlatere - ' . ($this->selectedPlan->name ?? 'Plan'),
                         ]
                     );
-    
-                if ($response['success']) {
-                    Log::info('Payment URL Generated', ['url' => $response['url']]);
-                    $this->paymentUrl = $response['url']; // Set manual link
-                    $this->dispatchBrowserEvent('init-payment', ['url' => $response['url']]);
-                    return;
-                } else {
-                        // CLEANUP: Delete tenant and database if payment preparation fails
-                        $tenant->delete(); 
-                        $this->addError('tenant_id', 'Error iniciando pago: ' . $response['message']);
+
+                    if ($response['success']) {
+                        Log::info('Payment URL Generated', ['url' => $response['url']]);
+                        $this->paymentUrl = $response['url'];
+                        $this->dispatchBrowserEvent('init-payment', ['url' => $response['url']]);
                         return;
                     }
-                } catch (\Exception $e) {
-                     // CLEANUP: Delete tenant and database if payment gateway crashes
-                     $tenant->delete();
-                     $this->addError('tenant_id', 'Error de Conexión Pago: ' . $e->getMessage());
-                     return;
-                }
-            } else {
-                // Free Plan - Activate and Setup Immediately
-                Log::info('Free Plan detected. Running setup immediately: ' . $this->tenant_id);
-                $setupService = new \App\Services\TenantSetupService();
-                $pending = $tenant->pending_data;
 
-                if (!$setupService->finalize($tenant, $pending)) {
-                    $this->addError('tenant_id', 'El espacio fue creado, pero no se pudo configurar. Contacta a soporte.');
+                    $tenant->delete();
+                    $this->addError('tenant_id', 'Error iniciando pago: ' . $response['message']);
+                    return;
+                } catch (\Exception $e) {
+                    $tenant->delete();
+                    $this->addError('tenant_id', 'Error de Conexión Pago: ' . $e->getMessage());
                     return;
                 }
-
-                if (app()->environment('local')) {
-                    $hosts = app(\App\Services\LocalHostsService::class)->ensure($domain);
-                    if (!$hosts['ok']) {
-                        return redirect()->route('registration.complete', [
-                            'domain' => request()->getHost(),
-                            'tenant' => $tenant->id,
-                        ]);
-                    }
-                }
-
-                $scheme = parse_url((string) config('app.url'), PHP_URL_SCHEME)
-                    ?: (request()->isSecure() ? 'https' : 'http');
-
-                return redirect()->to($scheme . '://' . $domain . '/login');
             }
+
+            $this->paymentUrl = route('payment.simulate', [
+                'domain' => request()->getHost(),
+                'reference' => $reference,
+            ]);
+            $this->dispatchBrowserEvent('init-payment', ['url' => $this->paymentUrl]);
+            return;
 
         } catch (\Exception $e) {
             $this->addError('tenant_id', 'Error: ' . $e->getMessage());
@@ -182,16 +157,11 @@ class Payator extends Component
 
     function daysToAdd()
     {
-        if (empty($this->selectedPlan)) return 0;
-        $planName = strtolower(trim($this->selectedPlan->name));
+        if (empty($this->selectedPlan)) {
+            return 0;
+        }
 
-        $daysMapping = [
-            'mensual' => 30,
-            'anual' => 365,
-            'lifetime' => 3650,
-        ];
-
-        return $daysMapping[$planName] ?? 0;
+        return $this->selectedPlan->durationDays();
     }
 
     public function render()

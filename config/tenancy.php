@@ -15,7 +15,7 @@ return [
         '127.0.0.1',
         'localhost',
         'adlatere_saas.test',
-        //'facta.ec', // Added for Production
+        'adlatere.facta.ec',
     ],
 
     /**

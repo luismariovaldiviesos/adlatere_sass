@@ -32,14 +32,15 @@ return [
     ],
 
     'payments' => [
-        'default' => env('PAYMENT_GATEWAY', 'paypal'),
+        'default' => env('PAYMENT_GATEWAY', 'payphone'),
     ],
 
     'payphone' => [
-        'mode' => env('PAYMENT_MODE', 'sandbox'),
+        'mode' => env('PAYMENT_MODE', 'production'),
         'id' => env('PAYPHONE_ID'),
         'secret' => env('PAYPHONE_SECRET'),
-        'token' => env('PAYPHONE_TOKEN'), // Developer Token often used
+        'token' => env('PAYPHONE_TOKEN'),
+        'store_id' => env('PAYPHONE_STORE_ID'),
     ],
 
     'paypal' => [

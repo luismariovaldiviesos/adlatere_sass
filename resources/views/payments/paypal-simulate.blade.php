@@ -53,9 +53,9 @@
             <div class="amount">
                 ${{ number_format($amount, 2) }} <span>USD</span>
             </div>
-            <p class="note">Estás en modo de pago simulado. No se realizará ningún cargo real con PayPal.</p>
+            <p class="note">Estás en modo de pago simulado. No se realizará ningún cargo real.</p>
 
-            <form method="POST" action="{{ route('payment.paypal.simulate.approve', ['domain' => request()->getHost()]) }}">
+            <form method="POST" action="{{ route('payment.simulate.approve', ['domain' => request()->getHost()]) }}">
                 @csrf
                 <input type="hidden" name="reference" value="{{ $reference }}">
                 <div class="actions">
@@ -65,7 +65,7 @@
             </form>
 
             <span class="badge">MODO SIMULACIÓN</span>
-            <div class="footer">Puedes desactivar la simulación configurando PAYPAL_MODE=sandbox y las credenciales de PayPal.</div>
+            <div class="footer">Este plan es solo para pruebas internas. Los planes con cobro usan Payphone.</div>
         </div>
     </div>
 </body>

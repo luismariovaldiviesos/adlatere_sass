@@ -11,7 +11,15 @@
                         <div class="plan-label">{{ $plan->name }}</div>
                         <div class="plan-price">
                             <strong>${{ number_format($plan->price, 2) }}</strong>
-                            <span>/ mes</span>
+                            <span>
+                                @if($plan->usesSimulator() || str_contains(strtolower($plan->name), 'prueba'))
+                                    / prueba
+                                @elseif((float) $plan->price >= 300)
+                                    / pago único
+                                @else
+                                    / mes
+                                @endif
+                            </span>
                         </div>
                         <p class="plan-copy">Plan {{ $plan->name }} para tu despacho.</p>
 
@@ -58,9 +66,19 @@
                     @if($paymentUrl)
                         <div class="payment-created" wire:ignore>
                             <h4>Espacio creado</h4>
-                            <p class="text-muted mb-3">Para activar tu plan, completa el pago seguro:</p>
+                            <p class="text-muted mb-3">
+                                @if($amount > 0)
+                                    Para activar tu plan, completa el pago seguro con Payphone:
+                                @else
+                                    Este plan de prueba no tiene costo. Confirma la simulación para activar el espacio:
+                                @endif
+                            </p>
                             <a href="{{ $paymentUrl }}" target="_blank" class="btn btn-primary w-100 mb-3">
-                                Pagar ahora y activar
+                                @if($amount > 0)
+                                    Pagar ahora y activar
+                                @else
+                                    Activar espacio de prueba
+                                @endif
                             </a>
                             <div class="link-box">
                                 <p class="small text-muted mb-1">Si el botón no funciona, copia este enlace:</p>
@@ -133,7 +151,7 @@
                                     @if($amount > 0)
                                         Pagar ${{ number_format($amount, 2) }} y crear
                                     @else
-                                        Crear espacio gratis
+                                        Continuar con prueba gratuita
                                     @endif
                                 </span>
                                 <span wire:loading wire:target="register">Creando espacio...</span>
@@ -141,7 +159,7 @@
 
                             <p class="legal-note text-center mt-3 mb-0">
                                 Al continuar aceptas los términos del servicio y la política de privacidad.<br>
-                                Este formulario es parte de una maqueta funcional del registro SaaS.
+                                El plan de prueba no genera cargos. Los planes de pago se procesan con Payphone.
                             </p>
                         </form>
                     @endif

@@ -105,7 +105,18 @@ SEED_CENTRAL_ADMIN_NAME="Super Admin"
 SEED_ADMIN_EMAIL=admin@mail.com
 SEED_ADMIN_PASSWORD=CLAVE_ADMIN_TENANT
 
-SAAS_SEED_TEST_PLAN=false
+PAYMENT_GATEWAY=payphone
+PAYMENT_MODE=production
+PAYPHONE_ID=ID_DE_LA_APLICACION
+PAYPHONE_SECRET=SECRETO_DE_LA_APLICACION
+PAYPHONE_TOKEN=TOKEN_DE_PRODUCCION
+PAYPHONE_STORE_ID=STORE_ID_DE_PAYPHONE
+```
+
+El dominio registrado en Payphone Developers debe ser `adlatere.facta.ec` y la URL de respuesta:
+
+```text
+https://adlatere.facta.ec/payment/response
 ```
 
 No usar `APP_DEBUG=true` en producción.
@@ -191,23 +202,26 @@ Password: AdlatereAdmin2026!
 
 O los valores definidos en `.env`.
 
-## 8. Plan de prueba para registro público
+## 8. Planes y pruebas de pago
 
-El plan gratuito de prueba no se crea por defecto.
-
-Para habilitarlo:
-
-```bash
-SAAS_SEED_TEST_PLAN=true php artisan db:seed --class=PlanUnicoSeeder --force
-```
-
-Se creará:
+El seeder crea estos planes:
 
 ```text
-Prueba Gratuita — $0.00
+Prueba Gratuita       $0.00   → simulador, sin cargo real
+Prueba de Pago $1     $1.00   → Payphone real
+Servicio en la nube   $24.99  → Payphone real
+Instalación Local     $300.00 → Payphone real
 ```
 
-Después de probar el registro público, eliminarlo desde `/planes` o dejarlo deshabilitado en el seeder.
+Ejecutar:
+
+```bash
+php artisan db:seed --class=PlanUnicoSeeder --force
+```
+
+Los planes de pago usan Payphone y los gratuitos usan el simulador. Para una prueba real de $1, usar `Prueba de Pago $1` y confirmar que la transacción aparezca en Payphone Business.
+
+Después de las pruebas, los planes de prueba pueden eliminarse desde `/planes`.
 
 ## 9. Permisos MySQL para tenants
 
