@@ -26,7 +26,10 @@
                             </div>
                         @empty
                             <div class="p-4 text-center bg-gray-50 text-gray-600">
-                                No se encontró el funcionario. Usa el botón <strong>Nuevo funcionario</strong> para crearlo.
+                                <p class="mb-3">No se encontró el funcionario en la base de datos.</p>
+                                <button type="button" class="btn btn-primary btn-sm" wire:click="showQuickFuncionario">
+                                    <i class="fas fa-user-plus mr-1"></i> Nuevo funcionario
+                                </button>
                             </div>
                         @endforelse
                     </div>

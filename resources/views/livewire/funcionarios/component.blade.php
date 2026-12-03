@@ -6,9 +6,14 @@
 
             <div class="intro-y box">
 
-            <h2 class="text-lg font-medium text-center text-them-1 py-4">
-                {{ $componentName }}
-            </h2>
+            <div class="flex flex-col sm:flex-row items-center justify-between gap-3 px-5 py-4 border-b border-gray-200 dark:border-dark-5">
+                <h2 class="text-lg font-medium text-them-1">
+                    {{ $componentName }}
+                </h2>
+                <button type="button" class="btn btn-primary shadow-md whitespace-nowrap" wire:click="addNew">
+                    <i class="fas fa-user-plus mr-2"></i> Nuevo funcionario
+                </button>
+            </div>
 
             {{-- AQUI LLAMAMOS AL COMPONENTE SEARH --}}
                 <x-search />
@@ -72,8 +77,11 @@
                                     </tr>
                                 @empty
                                     <tr class="bg-gray-200 dark:bg-dark-1">
-                                        <td colspan="2">
-                                            <h6 class="text-center">    NO HAY FUNCIONARIOS REGISTRADOS </h6>
+                                        <td colspan="6" class="py-8 text-center">
+                                            <h6 class="mb-3">NO HAY FUNCIONARIOS REGISTRADOS</h6>
+                                            <button type="button" class="btn btn-primary" wire:click="addNew">
+                                                <i class="fas fa-user-plus mr-2"></i> Nuevo funcionario
+                                            </button>
                                         </td>
                                     </tr>
                                 @endforelse
