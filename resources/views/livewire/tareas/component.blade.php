@@ -298,7 +298,7 @@
                         <div class="mb-4">
                             <label class="text-xs font-medium text-gray-500">Redacción / Contenido</label>
                             <div class="bg-gray-50 border rounded p-4 min-h-[120px] text-gray-700 whitespace-pre-wrap">
-                                {{ $this->tareaDetalle->contenido ?: '—' }}
+                                {!! $this->tareaDetalle->contenido ?: '—' !!}
                             </div>
                         </div>
 
@@ -424,7 +424,7 @@
                         <div class="mb-4">
                             <label class="text-xs font-medium text-gray-500">Contenido</label>
                             <div class="bg-gray-50 border rounded p-4 min-h-[120px] text-gray-700 whitespace-pre-wrap">
-                                {{ $this->actividadDetalle->contenido ?: '—' }}
+                                {!! $this->actividadDetalle->contenido ?: '—' !!}
                             </div>
                         </div>
 
