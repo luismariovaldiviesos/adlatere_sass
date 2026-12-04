@@ -23,17 +23,25 @@ class CentralController extends Controller
 
     public function downloadTenantFile(Request $request)
     {
-        $path = $request->query('path');
-        $fullPath = storage_path('app/' . $path);
-        
-        Log::info("Intento de descarga: " . $path . " (Full: " . $fullPath . ")");
+        $user = auth()->user();
+        $esAdmin = $user && (($user->profile ?? null) === 'Admin'
+            || (method_exists($user, 'hasRole') && $user->hasRole('Admin')));
 
-        if (strpos($path, 'backups/') !== false && file_exists($fullPath)) {
-            return response()->download($fullPath);
+        abort_unless($esAdmin, 403);
+
+        $path = (string) $request->query('path');
+        $path = ltrim(str_replace('\\', '/', $path), '/');
+
+        if (!preg_match('#^backups/[A-Za-z0-9._/-]+\.zip$#', $path)
+            || str_contains($path, '..')
+            || !\Illuminate\Support\Facades\Storage::disk('local')->exists($path)) {
+            Log::warning('[OFFBOARDING] Descarga de respaldo rechazada', ['path' => $path, 'user' => $user->id]);
+            abort(404, 'Respaldo no encontrado.');
         }
-        
-        Log::warning("Descarga fallida: Archivo no encontrado o ruta inválida.");
-        abort(403, 'Archivo no encontrado o acceso denegado.');
+
+        Log::info('[OFFBOARDING] Descargando respaldo', ['path' => $path, 'user' => $user->id]);
+
+        return \Illuminate\Support\Facades\Storage::disk('local')->download($path, basename($path));
     }
 
     public function testDb()

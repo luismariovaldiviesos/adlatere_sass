@@ -208,17 +208,10 @@ class Tenants extends Component
         try {
             $service = new \App\Services\TenantOffboardingService();
             $relativePath = $service->backup($this->selectedTenant);
-            
-            // Generate full download URL. 
-            // Note: Storage::download requires the path relative to the disk root.
-            // Our backup is in 'storage/app/backups/'. 
-            // We need a route to download it or use a public disk.
-            // For security, backups shouldn't be public.
-            // We'll create a temporary signed route or just return the path for a custom download controller.
-            // For MVP simplicity: We will assume we can download via a Livewire download method or return a route.
-            
-            $this->backupUrl = $relativePath; 
-            $this->offboardingStep = 2; // Backup Done
+
+            $this->backupUrl = $relativePath;
+            $this->offboardingStep = 2;
+            session()->flash('success', 'Respaldo generado. Descárgalo antes de eliminar el tenant.');
             
         } catch (\Exception $e) {
             session()->flash('error', 'Error generando respaldo: ' . $e->getMessage());
@@ -229,27 +222,35 @@ class Tenants extends Component
     
     public function downloadBackup()
     {
-        if ($this->backupUrl) {
-             $this->dispatchBrowserEvent('download-backup', [
-                 'url' => route('tenants.download', ['path' => $this->backupUrl])
-             ]);
+        if (!$this->backupUrl || !\Illuminate\Support\Facades\Storage::disk('local')->exists($this->backupUrl)) {
+            session()->flash('error', 'El respaldo ya no está disponible. Genérelo nuevamente.');
+            return;
         }
+
+        $this->dispatchBrowserEvent('download-backup', [
+            'url' => route('tenants.download', ['path' => $this->backupUrl])
+        ]);
     }
 
     public function confirmTenantDeletion()
     {
         if (!$this->selectedTenant) return;
 
+        if (!$this->backupUrl || !\Illuminate\Support\Facades\Storage::disk('local')->exists($this->backupUrl)) {
+            session()->flash('error', 'Debe generar y conservar el respaldo antes de eliminar el tenant.');
+            return;
+        }
+
         try {
             $service = new \App\Services\TenantOffboardingService();
             $service->delete($this->selectedTenant);
-            
+
             $this->selectedTenant = null;
             $this->showOffboardingModal = false;
             $this->offboardingStep = 1;
-            session()->flash('success', 'Tenant eliminado correctamente.');
-            
-        } catch (\Exception $e) {
+            $this->backupUrl = null;
+            session()->flash('success', 'Tenant eliminado correctamente. El respaldo permanece en el servidor para entrega al cliente.');
+        } catch (\Throwable $e) {
             session()->flash('error', 'Error eliminando tenant: ' . $e->getMessage());
         }
     }
