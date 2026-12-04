@@ -20,6 +20,7 @@ use App\Models\Product;
 use App\Models\Category;
 use App\Models\Documento;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class Consultas extends Component
 {
@@ -34,6 +35,10 @@ class Consultas extends Component
     public $customer_id, $asunto_id, $abogado_id, $costo = 0, $notas;
     public $estado_pago = 'pendiente', $estado_atencion = 'pendiente';
     public $fecha_pago, $metodo_pago = 'Efectivo', $comprobante, $comprobante_actual, $facturar_ahora = false;
+
+    // Registro de pago posterior a la atención
+    public $pagoModalOpen = false, $pagoConsultaId = null, $pagoConsultaInfo = null;
+    public $pagoMetodo = 'Efectivo', $pagoFecha, $pagoComprobante, $pagoComprobanteActual;
 
     // Cadena materia -> procedimiento -> asunto
     public $materias = [], $procedimientos = [], $asuntos = [];
@@ -109,6 +114,35 @@ class Consultas extends Component
             && $this->esAbogado()
             && $consulta->abogado_id
             && (int) $consulta->abogado_id === (int) auth()->id();
+    }
+
+    private function puedeRegistrarPago(): bool
+    {
+        return $this->puedeAdministrar()
+            && auth()->user()->can('marcar_pagada_consulta');
+    }
+
+    private function hayAsistenteActivo(): bool
+    {
+        return \App\Models\User::where('status', 'ACTIVE')
+            ->where(function ($q) {
+                $q->where('profile', 'Asistente')
+                    ->orWhereHas('roles', fn($r) => $r->where('name', 'Asistente'));
+            })
+            ->exists();
+    }
+
+    private function puedeFacturarConsulta(): bool
+    {
+        if (!$this->puedeAdministrar() || auth()->user()->cannot('facturar_consulta')) {
+            return false;
+        }
+
+        if ($this->esAsistente()) {
+            return true;
+        }
+
+        return $this->esAdmin() && !$this->hayAsistenteActivo();
     }
 
     private function puedeVerNotas()
@@ -195,7 +229,7 @@ class Consultas extends Component
         // puro (sin menu_consultas) queda acotado a sus asignadas.
         $veTodas = $this->esAdmin() || auth()->user()->can('menu_consultas');
         $esAbogado = $this->esAbogado() && !$this->esAdmin();
-        $q = Consulta::with(['customer', 'asunto.procedimiento.materia', 'abogado', 'juicio']);
+        $q = Consulta::with(['customer', 'asunto.procedimiento.materia', 'abogado', 'juicio', 'pagoRegistradoPor']);
 
         // Solo filtrar por abogado si NO es admin y no ve todas, O si es abogado con soloMias
         // Admin nunca filtra por sus propias consultas (no tiene asignadas)
@@ -248,6 +282,8 @@ class Consultas extends Component
             'consultas' => $info,
             'puedeAdministrar' => $this->puedeAdministrar(),
             'puedeVerNotas' => $this->puedeVerNotas(),
+            'puedeRegistrarPago' => $this->puedeRegistrarPago(),
+            'puedeFacturarConsulta' => $this->puedeFacturarConsulta(),
             'esAdmin' => $this->esAdmin(),
             'esAsistente' => $this->esAsistente(),
             'esAbogado' => $esAbogado,
@@ -365,7 +401,17 @@ class Consultas extends Component
         if ($esAbogadoAsignado) {
             $datos['notas'] = $this->notas;
         }
+
+        if ($this->puedeAdministrar() && in_array($this->estado_pago, ['pagada', 'no_factura'], true)) {
+            $datos['pago_registrado_por'] = auth()->id();
+            $datos['pago_registrado_en'] = now();
+        }
+
         $consulta = Consulta::updateOrCreate(['id' => $this->selected_id], $datos);
+
+        if ($this->puedeAdministrar() && in_array($consulta->estado_pago, ['pagada', 'no_factura'], true)) {
+            $this->auditarPago($consulta, 'formulario');
+        }
 
         // Al editar, solo el abogado asignado puede persistir el estado de atención.
         // Nunca se puede marcar 'convertida' desde este formulario.
@@ -381,6 +427,11 @@ class Consultas extends Component
 
         // Si al crear marcó pagada + facturar ahora, ir al carrito visible
         if (!$this->selected_id && $consulta->estado_pago === 'pagada' && $this->facturar_ahora) {
+            if (!$this->puedeFacturarConsulta()) {
+                $this->dispatchBrowserEvent('noty', ['msg' => 'La facturación de consultas la realiza el asistente activo.', 'type' => 'error', 'action' => '']);
+                return;
+            }
+
             $idNueva = $consulta->id;
             $this->resetForm();
             $this->form = false;
@@ -529,15 +580,106 @@ class Consultas extends Component
         $this->dispatchBrowserEvent('noty', ['msg' => 'Consulta marcada como atendida.', 'type' => 'success', 'action' => '']);
     }
 
-    // Correcciones de caja (solo asistente)
+    public function abrirPago($id)
+    {
+        $consulta = Consulta::with(['customer', 'asunto'])->find($id);
+
+        if (!$consulta || !$this->puedeRegistrarPago()) {
+            $this->dispatchBrowserEvent('noty', ['msg' => 'No tiene permiso para registrar pagos.', 'type' => 'error', 'action' => '']);
+            return;
+        }
+
+        if ($consulta->estado_pago !== 'pendiente' || $consulta->factura_id) {
+            $this->dispatchBrowserEvent('noty', ['msg' => 'Solo se puede registrar el pago de consultas pendientes y sin factura.', 'type' => 'error', 'action' => '']);
+            return;
+        }
+
+        $this->pagoConsultaId = $consulta->id;
+        $this->pagoConsultaInfo = $consulta;
+        $this->pagoMetodo = $consulta->metodo_pago ?: 'Efectivo';
+        $this->pagoFecha = $consulta->fecha_pago
+            ? $consulta->fecha_pago->format('Y-m-d')
+            : now()->toDateString();
+        $this->pagoComprobanteActual = $consulta->comprobante_ruta;
+        $this->pagoComprobante = null;
+        $this->resetValidation();
+        $this->pagoModalOpen = true;
+    }
+
+    public function cerrarPago()
+    {
+        $this->pagoModalOpen = false;
+        $this->pagoConsultaId = null;
+        $this->pagoConsultaInfo = null;
+        $this->pagoComprobante = null;
+        $this->pagoComprobanteActual = null;
+        $this->resetValidation();
+    }
+
+    public function guardarPago()
+    {
+        $this->validate([
+            'pagoMetodo' => 'required|in:Efectivo,Transferencia,Tarjeta,Otro',
+            'pagoFecha' => 'required|date',
+            'pagoComprobante' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
+        ], [
+            'pagoMetodo.required' => 'Seleccione el método de pago.',
+            'pagoFecha.required' => 'Indique la fecha de pago.',
+            'pagoComprobante.mimes' => 'El comprobante debe ser PDF, JPG, JPEG o PNG.',
+            'pagoComprobante.max' => 'El comprobante no debe superar 5 MB.',
+        ]);
+
+        $consulta = Consulta::find($this->pagoConsultaId);
+
+        if (!$consulta || !$this->puedeRegistrarPago()) {
+            $this->dispatchBrowserEvent('noty', ['msg' => 'No tiene permiso para registrar pagos.', 'type' => 'error', 'action' => '']);
+            return;
+        }
+
+        if ($consulta->estado_pago !== 'pendiente' || $consulta->factura_id) {
+            $this->dispatchBrowserEvent('noty', ['msg' => 'La consulta ya no admite registrar pago.', 'type' => 'error', 'action' => '']);
+            return;
+        }
+
+        if ($this->pagoMetodo !== 'Efectivo' && !$this->pagoComprobante && !$consulta->comprobante_ruta) {
+            $this->addError('pagoComprobante', 'Adjunte el comprobante para pagos que no sean en efectivo.');
+            return;
+        }
+
+        $ruta = $consulta->comprobante_ruta;
+        if ($this->pagoComprobante) {
+            $ruta = $this->pagoComprobante->store('documentos_juicios', 'public');
+        }
+
+        $consulta->update([
+            'estado_pago' => 'pagada',
+            'fecha_pago' => $this->pagoFecha,
+            'metodo_pago' => $this->pagoMetodo,
+            'comprobante_ruta' => $ruta,
+            'pago_registrado_por' => auth()->id(),
+            'pago_registrado_en' => now(),
+        ]);
+
+        $this->auditarPago($consulta, 'pagada');
+
+        $this->cerrarPago();
+        $this->dispatchBrowserEvent('noty', ['msg' => 'Pago registrado correctamente.', 'type' => 'success', 'action' => '']);
+    }
+
+    // Correcciones de caja (admin y asistente con permiso)
     public function marcarNoFactura($id)
     {
         $consulta = Consulta::find($id);
-        if (!$consulta || !$this->puedeAdministrar()) return;
-        if (auth()->user()->cannot('marcar_pagada_consulta')) return;
+        if (!$consulta || !$this->puedeRegistrarPago()) return;
         if ($consulta->estado_pago !== 'pendiente' || $consulta->factura_id) return;
-        $consulta->estado_pago = 'no_factura';
-        $consulta->save();
+        $consulta->update([
+            'estado_pago' => 'no_factura',
+            'metodo_pago' => 'No se cobra',
+            'fecha_pago' => null,
+            'pago_registrado_por' => auth()->id(),
+            'pago_registrado_en' => now(),
+        ]);
+        $this->auditarPago($consulta, 'no_factura');
         $this->dispatchBrowserEvent('noty', ['msg' => 'Consulta marcada como no se cobra.', 'type' => 'success', 'action' => '']);
     }
 
@@ -548,26 +690,33 @@ class Consultas extends Component
     {
         $consulta = Consulta::find($id);
         if (!$consulta) return;
-        if (!$this->puedeAdministrar() || auth()->user()->cannot('facturar_consulta')) return;
-        if ($this->esAdmin()) {
-            $this->dispatchBrowserEvent('noty', ['msg' => 'La facturación de consultas la realiza el asistente.', 'type' => 'error', 'action' => '']);
+
+        if (!$this->puedeFacturarConsulta()) {
+            $this->dispatchBrowserEvent('noty', ['msg' => 'No tiene permiso para facturar consultas o el despacho ya cuenta con un asistente activo.', 'type' => 'error', 'action' => '']);
             return;
         }
+
         if ($consulta->estado_pago !== 'pagada' || $consulta->factura_id) return;
+
         return redirect()->route('facturas', ['consulta_id' => $consulta->id]);
     }
 
-    // Corrección de caja (solo asistente): pendiente -> pagada
+    // Registro rápido de caja: pendiente -> pagada (sin comprobante).
     public function marcarPagada($id)
     {
         $consulta = Consulta::find($id);
-        if (!$consulta || !$this->puedeAdministrar()) return;
-        if (auth()->user()->cannot('marcar_pagada_consulta')) return;
+        if (!$consulta || !$this->puedeRegistrarPago()) return;
         if ($consulta->estado_pago !== 'pendiente' || $consulta->factura_id) return;
-        $consulta->estado_pago = 'pagada';
-        $consulta->fecha_pago = $consulta->fecha_pago ?: now()->toDateString();
-        $consulta->metodo_pago = $consulta->metodo_pago ?: 'Efectivo';
-        $consulta->save();
+
+        $consulta->update([
+            'estado_pago' => 'pagada',
+            'fecha_pago' => $consulta->fecha_pago ?: now()->toDateString(),
+            'metodo_pago' => $consulta->metodo_pago ?: 'Efectivo',
+            'pago_registrado_por' => auth()->id(),
+            'pago_registrado_en' => now(),
+        ]);
+
+        $this->auditarPago($consulta, 'pagada_rapida');
         $this->dispatchBrowserEvent('noty', ['msg' => 'Consulta marcada como pagada.', 'type' => 'success', 'action' => '']);
     }
 
@@ -576,15 +725,12 @@ class Consultas extends Component
     {
         $consulta = Consulta::with('customer', 'asunto')->find($id);
         if (!$consulta) return;
-        if (!$this->puedeAdministrar()) {
-            $this->dispatchBrowserEvent('noty', ['msg' => 'No tiene permiso para facturar. Solo recepción.', 'type' => 'success', 'action' => '']);
+
+        if (!$this->puedeFacturarConsulta()) {
+            $this->dispatchBrowserEvent('noty', ['msg' => 'No tiene permiso para facturar consultas o el despacho ya cuenta con un asistente activo.', 'type' => 'error', 'action' => '']);
             return;
         }
-        if ($this->esAdmin()) {
-            $this->dispatchBrowserEvent('noty', ['msg' => 'La facturación de consultas la realiza el asistente.', 'type' => 'error', 'action' => '']);
-            return;
-        }
-        if (auth()->user()->cannot('facturar_consulta')) return;
+
         if ($consulta->estado_pago === 'facturada' || $consulta->factura_id) {
             $this->dispatchBrowserEvent('noty', ['msg' => 'La consulta ya fue facturada.', 'type' => 'success', 'action' => '']);
             return;
@@ -660,12 +806,8 @@ class Consultas extends Component
     {
         $consulta = Consulta::with(['customer', 'asunto'])->find($consultaId);
         if (!$consulta || !$consulta->factura_id) return;
-        if (!$this->puedeAdministrar() || auth()->user()->cannot('facturar_consulta')) {
-            $this->dispatchBrowserEvent('noty', ['msg' => 'No tiene permiso para emitir facturas.', 'type' => 'error', 'action' => '']);
-            return;
-        }
-        if ($this->esAdmin()) {
-            $this->dispatchBrowserEvent('noty', ['msg' => 'La facturación de consultas la realiza el asistente.', 'type' => 'error', 'action' => '']);
+        if (!$this->puedeFacturarConsulta()) {
+            $this->dispatchBrowserEvent('noty', ['msg' => 'No tiene permiso para emitir facturas o el despacho ya cuenta con un asistente activo.', 'type' => 'error', 'action' => '']);
             return;
         }
         $factura = Factura::find($consulta->factura_id);
@@ -884,5 +1026,20 @@ class Consultas extends Component
         }
         $consulta->delete();
         $this->dispatchBrowserEvent('noty', ['msg' => 'Consulta eliminada.', 'type' => 'success', 'action' => '']);
+    }
+
+    private function auditarPago(Consulta $consulta, string $accion): void
+    {
+        Log::info('[CONSULTA_PAGO]', [
+            'tenant' => tenant('id'),
+            'consulta_id' => $consulta->id,
+            'accion' => $accion,
+            'user_id' => auth()->id(),
+            'user_name' => auth()->user()->name ?? null,
+            'estado_pago' => $consulta->estado_pago,
+            'metodo_pago' => $consulta->metodo_pago,
+            'fecha_pago' => optional($consulta->fecha_pago)->toDateString(),
+            'comprobante_ruta' => $consulta->comprobante_ruta,
+        ]);
     }
 }

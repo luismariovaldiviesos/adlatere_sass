@@ -14,13 +14,15 @@ class Consulta extends Model
         'customer_id', 'asunto_id', 'abogado_id', 'costo',
         'estado_pago', 'estado_atencion', 'notas',
         'factura_id', 'juicio_id', 'fecha_atencion',
-        'fecha_pago', 'metodo_pago', 'comprobante_ruta', 'requiere_factura'
+        'fecha_pago', 'metodo_pago', 'comprobante_ruta', 'requiere_factura',
+        'pago_registrado_por', 'pago_registrado_en'
     ];
 
     protected $casts = [
         'costo' => 'decimal:2',
         'fecha_atencion' => 'datetime',
         'fecha_pago' => 'date',
+        'pago_registrado_en' => 'datetime',
     ];
 
     public static function rules($id = 0)
@@ -68,6 +70,7 @@ class Consulta extends Model
     public function abogado() { return $this->belongsTo(User::class, 'abogado_id'); }
     public function juicio() { return $this->belongsTo(Juicio::class); }
     public function factura() { return $this->belongsTo(Factura::class); }
+    public function pagoRegistradoPor() { return $this->belongsTo(User::class, 'pago_registrado_por'); }
 
     public function estaBloqueada(): bool
     {

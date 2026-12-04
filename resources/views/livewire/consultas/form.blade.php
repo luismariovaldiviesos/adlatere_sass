@@ -116,7 +116,7 @@
             </button>
             @endif
         </div>
-        @if($selected_id == 0)
+        @if($selected_id == 0 && $puedeFacturarConsulta)
         <div class="col-span-12 sm:col-span-4 flex items-end gap-2 pb-1">
             <input type="checkbox" wire:model="facturar_ahora" id="facturarAhora" class="form-check-input">
             <label for="facturarAhora" class="text-sm">Crear factura ahora (solo si está pagada)</label>

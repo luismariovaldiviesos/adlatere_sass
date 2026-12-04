@@ -143,6 +143,14 @@
                                                 </button>
                                             </div>
                                             @endif
+                                            @if($con->pago_registrado_por)
+                                            <div class="text-xs text-gray-500 mt-1">
+                                                Pago por {{ $con->pagoRegistradoPor->name ?? 'usuario' }}
+                                                @if($con->pago_registrado_en)
+                                                    · {{ $con->pago_registrado_en->format('d/m/Y H:i') }}
+                                                @endif
+                                            </div>
+                                            @endif
                                         </td>
                                         @endif
                                         <td class="text-center">
@@ -175,13 +183,13 @@
                                                 @endif
                                                 @endcan
                                                 @can('facturar_consulta')
-                                                @if($esAsistente && $con->estado_pago === 'pagada' && !$con->factura_id)
+                                                @if($puedeFacturarConsulta && $con->estado_pago === 'pagada' && !$con->factura_id)
                                                 <button type="button" class="btn btn-info text-blue border-0"
                                                     wire:click.prevent="irAFacturar({{ $con->id }})" title="Facturar en carrito (puede cambiar de cliente)">
                                                     <i class="fas fa-file-invoice-dollar"></i>
                                                 </button>
                                                 @endif
-                                                @if($esAsistente && $con->estado_pago === 'en_facturacion' && $con->factura_id)
+                                                @if($puedeFacturarConsulta && $con->estado_pago === 'en_facturacion' && $con->factura_id)
                                                 <button type="button" class="btn btn-success text-white border-0"
                                                     wire:click.prevent="emitirFacturaConsulta({{ $con->id }})" title="Emitir borrador al SRI">
                                                     <i class="fas fa-paper-plane"></i>
@@ -189,10 +197,14 @@
                                                 @endif
                                                 @endcan
                                                 @can('marcar_pagada_consulta')
-                                                @if($esAsistente && $con->estado_pago === 'pendiente')
+                                                @if($puedeRegistrarPago && $con->estado_pago === 'pendiente')
                                                 <button type="button" class="btn btn-outline-success border-0"
-                                                    wire:click.prevent="marcarPagada({{ $con->id }})" title="Marcar pagada">
+                                                    wire:click.prevent="abrirPago({{ $con->id }})" title="Registrar pago">
                                                     <i class="fas fa-dollar-sign"></i>
+                                                </button>
+                                                <button type="button" class="btn btn-outline-secondary border-0"
+                                                    wire:click.prevent="marcarNoFactura({{ $con->id }})" title="No se cobra">
+                                                    <i class="fas fa-ban"></i>
                                                 </button>
                                                 @endif
                                                 @endcan
@@ -247,6 +259,71 @@
 
         @include('livewire.consultas.form')
 
+    @endif
+
+    @if($pagoModalOpen)
+    <div class="fixed inset-0 flex items-center justify-center px-4" style="z-index: 120; background-color: rgba(0,0,0,.6);" wire:click.self="cerrarPago">
+        <div class="bg-white rounded-lg shadow-xl w-full max-w-lg overflow-hidden">
+            <div class="flex items-center justify-between px-5 py-4 border-b border-gray-200">
+                <div>
+                    <h3 class="text-lg font-bold text-gray-800">Registrar pago de consulta</h3>
+                    <p class="text-sm text-gray-500">
+                        {{ $pagoConsultaInfo->customer->businame ?? 'Cliente' }}
+                        · Consulta #{{ $pagoConsultaInfo->id ?? '' }}
+                    </p>
+                </div>
+                <button type="button" class="text-gray-500 hover:text-red-600 text-2xl leading-none" wire:click="cerrarPago">&times;</button>
+            </div>
+
+            <div class="p-5 space-y-4">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="form-label">Método de pago *</label>
+                        <select wire:model.defer="pagoMetodo" class="form-select">
+                            <option value="Efectivo">Efectivo</option>
+                            <option value="Transferencia">Transferencia</option>
+                            <option value="Tarjeta">Tarjeta</option>
+                            <option value="Otro">Otro</option>
+                        </select>
+                        @error('pagoMetodo') <span class="text-red-600 text-xs">{{ $message }}</span> @enderror
+                    </div>
+
+                    <div>
+                        <label class="form-label">Fecha de pago *</label>
+                        <input type="date" wire:model.defer="pagoFecha" class="form-control">
+                        @error('pagoFecha') <span class="text-red-600 text-xs">{{ $message }}</span> @enderror
+                    </div>
+                </div>
+
+                <div>
+                    <label class="form-label">Comprobante</label>
+                    <input type="file" wire:model="pagoComprobante" class="form-control" accept=".pdf,.jpg,.jpeg,.png">
+                    <p class="text-xs text-gray-500 mt-1">Obligatorio para transferencia, tarjeta u otro. Máximo 5 MB.</p>
+                    <div wire:loading wire:target="pagoComprobante" class="text-primary text-xs mt-1">Subiendo archivo...</div>
+                    @error('pagoComprobante') <span class="text-red-600 text-xs">{{ $message }}</span> @enderror
+
+                    @if($pagoComprobanteActual)
+                    <a href="{{ route('tenant.media', ['path' => $pagoComprobanteActual]) }}" target="_blank" class="inline-flex items-center text-sm text-blue-700 mt-2">
+                        <i class="fas fa-paperclip mr-1"></i> Ver comprobante actual
+                    </a>
+                    @endif
+                </div>
+
+                <div class="bg-gray-50 border rounded p-3 text-sm text-gray-600">
+                    <div>Importe: <strong>${{ number_format($pagoConsultaInfo->costo ?? 0, 2) }}</strong></div>
+                    <div>Abogado: {{ $pagoConsultaInfo->abogado->name ?? 'Sin asignar' }}</div>
+                </div>
+            </div>
+
+            <div class="flex justify-end gap-2 px-5 py-4 border-t border-gray-200 bg-gray-50">
+                <button type="button" class="btn btn-outline-secondary" wire:click="cerrarPago">Cancelar</button>
+                <button type="button" class="btn btn-primary" wire:click="guardarPago" wire:loading.attr="disabled" wire:target="guardarPago,pagoComprobante">
+                    <span wire:loading.remove wire:target="guardarPago"><i class="fas fa-save mr-1"></i> Guardar pago</span>
+                    <span wire:loading wire:target="guardarPago">Guardando...</span>
+                </button>
+            </div>
+        </div>
+    </div>
     @endif
 
     @else
