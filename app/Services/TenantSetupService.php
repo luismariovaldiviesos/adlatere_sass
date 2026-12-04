@@ -135,14 +135,14 @@ class TenantSetupService
             //     Log::info('[SETUP_SERVICE] Welcome Email Sent (SMTP Fallback) to: ' . $data['admin_email']);
             // }
             $resendKey = config('services.resend.key');
+            $scheme = parse_url((string) config('app.url'), PHP_URL_SCHEME)
+                ?: (request()->isSecure() ? 'https' : 'http');
+            $url = $scheme . '://' . (optional($tenant->domains->first())->domain ?? '');
+            $adminName = $data['admin_name'] ?? $user->name ?? $data['company_name'] ?? 'equipo';
 
             if (!empty($resendKey)) {
                 Log::info('[SETUP_SERVICE] Dispatching Welcome Mail via Resend API');
 
-                $scheme = parse_url((string) config('app.url'), PHP_URL_SCHEME)
-                    ?: (request()->isSecure() ? 'https' : 'http');
-                $url = $scheme . '://' . (optional($tenant->domains->first())->domain ?? '');
-                $adminName = $data['admin_name'] ?? $user->name ?? $data['company_name'] ?? 'equipo';
                 $client = new Client();
 
                 $payload = [
@@ -162,7 +162,12 @@ class TenantSetupService
                     ],
                     'json' => $payload,
                 ]);
+
+                return;
             }
+
+            Log::warning('[SETUP_SERVICE] RESEND_API_KEY no configurado; usando SMTP de Laravel.');
+            Mail::to($data['admin_email'])->send(new WelcomeTenant($tenant, $user, $url));
         } catch (\Exception $e) {
             Log::error('[SETUP_SERVICE] Welcome Email Delivery Failed: ' . $e->getMessage());
         }

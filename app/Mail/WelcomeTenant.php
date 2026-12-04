@@ -37,7 +37,10 @@ class WelcomeTenant extends Mailable
     public function envelope()
     {
         return new Envelope(
-            from: new \Illuminate\Mail\Mailables\Address('no-reply@adlatere.ec', 'Adlatere SaaS'),
+            from: new \Illuminate\Mail\Mailables\Address(
+                config('mail.from.address', 'no-reply@adlatere.ec'),
+                config('mail.from.name', 'Adlatere SaaS')
+            ),
             subject: '¡Bienvenido a Adlatere SaaS!',
         );
     }

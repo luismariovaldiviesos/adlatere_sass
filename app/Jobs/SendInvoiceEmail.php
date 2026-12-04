@@ -104,10 +104,14 @@ class SendInvoiceEmail implements ShouldQueue
                     $this->sendViaResendApi($resendKey, $pdfPath, $xmlPath, $settings);
                     Log::info("[DEBUG_JOB] Envío exitoso vía Resend API.");
                     return;
-                } else {
-                    Log::error("[DEBUG_JOB] Error: RESEND_API_KEY no está configurado en el servidor (.env).");
-                    throw new \Exception("Configuración de correo incompleta (API Key faltante).");
                 }
+
+                Log::warning('[DEBUG_JOB] RESEND_API_KEY no configurado; usando SMTP de Laravel.');
+                Mail::to($this->factura->customer->email)->send(
+                    new FacturaMail($this->factura, $pdfPath, $xmlPath)
+                );
+                Log::info('[DEBUG_JOB] Envío exitoso vía SMTP.');
+                return;
             } else {
                 $errorMsg = "Archivos insuficientes para enviar correo. ";
                 if (!file_exists($pdfPath)) $errorMsg .= "Falta PDF ($pdfPath). ";
