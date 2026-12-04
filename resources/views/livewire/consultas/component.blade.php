@@ -262,8 +262,8 @@
     @endif
 
     @if($pagoModalOpen)
-    <div class="fixed inset-0 flex items-center justify-center px-4" style="z-index: 120; background-color: rgba(0,0,0,.6);" wire:click.self="cerrarPago">
-        <div class="bg-white rounded-lg shadow-xl w-full max-w-lg overflow-hidden">
+    <div class="fixed inset-0 flex items-center justify-center px-4" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 120; display: flex; align-items: center; justify-content: center; padding: 1rem; overflow-y: auto; background-color: rgba(0,0,0,.6);" wire:click.self="cerrarPago">
+        <div class="bg-white rounded-lg shadow-xl w-full max-w-lg overflow-hidden" style="max-height: 90vh; overflow-y: auto; margin: auto;">
             <div class="flex items-center justify-between px-5 py-4 border-b border-gray-200">
                 <div>
                     <h3 class="text-lg font-bold text-gray-800">Registrar pago de consulta</h3>
