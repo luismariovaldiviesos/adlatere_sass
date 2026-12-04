@@ -91,9 +91,9 @@ class Consultas extends Component
         return auth()->user()->can('menu_facturar');
     }
 
-    // Editor visible solo para el abogado asignado (y admin). Nunca para recepción.
-        // Editor visible solo para el abogado asignado (NO admin). Nunca para recepci??n.
-    // Solo en edici??n (no al crear).
+    // El abogado asignado puede editar; el admin puede consultar las notas
+    // cuando la consulta ya está bloqueada/atendida. Recepción no las ve.
+    // Solo en edición (no al crear).
     private function esAsistente()
     {
         $u = auth()->user();
@@ -114,7 +114,7 @@ class Consultas extends Component
     private function puedeVerNotas()
     {
         if (!$this->selected_id) return false;
-        if ($this->esAdmin()) return false;
+        if ($this->esAdmin()) return (bool) $this->soloLectura;
         if (!$this->esAbogado()) return false;
         return $this->abogado_id && (int) $this->abogado_id === (int) auth()->id();
     }
@@ -475,7 +475,6 @@ class Consultas extends Component
         $this->asunto_id = $consulta->asunto_id;
         $this->abogado_id = $consulta->abogado_id;
         $this->costo = $consulta->costo;
-        $this->notas = $esAbogadoAsignado ? $consulta->notas : null;
         $this->estado_pago = $consulta->estado_pago;
         $this->estado_atencion = $consulta->estado_atencion;
         $this->fecha_pago = $consulta->fecha_pago ? $consulta->fecha_pago->format('Y-m-d') : null;
@@ -493,9 +492,11 @@ class Consultas extends Component
         }
 
         $this->soloLectura = $soloLectura;
+        $puedeVerNotas = $esAbogadoAsignado || ($this->esAdmin() && $soloLectura);
+        $this->notas = $puedeVerNotas ? $consulta->notas : null;
         $this->action = $soloLectura ? 'Detalle' : 'Editar';
         $this->form = true;
-        if ($esAbogadoAsignado) {
+        if ($puedeVerNotas) {
             $this->dispatchBrowserEvent('set-consulta-editor-content', ['content' => $this->notas ?? '']);
         }
     }
