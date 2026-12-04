@@ -799,7 +799,11 @@ class Facturas extends Component
         }
         catch (\Throwable $e) {
             DB::rollback();
-            Log::error('Error fatal en storeSale: ' . $e->getMessage());
+            Log::error('Error fatal en storeSale: ' . $e->getMessage(), [
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
+                'trace' => $e->getTraceAsString(),
+            ]);
             $this->noty('Error al guardar la venta: ' . $e->getMessage(), 'noty', 'error');
             $this->dispatchBrowserEvent('sale-error');
             return;
