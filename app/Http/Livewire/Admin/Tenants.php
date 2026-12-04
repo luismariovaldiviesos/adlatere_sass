@@ -228,7 +228,10 @@ class Tenants extends Component
         }
 
         $this->dispatchBrowserEvent('download-backup', [
-            'url' => route('tenants.download', ['path' => $this->backupUrl])
+            'url' => route('tenants.download', [
+                'domain' => request()->getHost(),
+                'path' => $this->backupUrl,
+            ])
         ]);
     }
 
@@ -441,7 +444,10 @@ class Tenants extends Component
             ]);
             
             $this->dispatchBrowserEvent('download-backup', [
-                'url' => route('tenants.download', ['path' => $zipPath])
+                'url' => route('tenants.download', [
+                    'domain' => request()->getHost(),
+                    'path' => $zipPath,
+                ])
             ]);
             
         } catch (\Exception $e) {
