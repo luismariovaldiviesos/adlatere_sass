@@ -22,7 +22,12 @@ class ActividadPdfController extends Controller
         abort_unless($veJuicio, 403);
         abort_unless($actividad->pdf_firmado_path, 404);
 
-        $path = Storage::disk('public')->path('actividades/firmados/' . $actividad->pdf_firmado_path);
+        $path = Storage::disk('public')->path($actividad->pdf_firmado_path);
+
+        if (!is_file($path)) {
+            $path = Storage::disk('public')->path('actividades/firmados/' . $actividad->pdf_firmado_path);
+        }
+
         abort_unless(is_file($path), 404);
 
         return response()->file($path, [

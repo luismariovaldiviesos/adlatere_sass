@@ -220,7 +220,8 @@ class FinanzasJuicios extends Component
 
         $rutaArchivo = null;
         if ($this->pago_comprobante) {
-            $rutaArchivo = $this->pago_comprobante->store('comprobantes_pagos', 'public');
+            $rutaArchivo = app(\App\Services\JuicioStorageService::class)
+                ->store($this->pago_comprobante, $this->selected_juicio_id, 'finanzas');
         }
 
         $pago = PagosJuicio::create([

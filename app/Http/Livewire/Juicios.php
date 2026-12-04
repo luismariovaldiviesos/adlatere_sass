@@ -1461,7 +1461,8 @@ public function editParticipanteEnJuicio(){
 
     $archivoPath = null;
     if ($this->archivo) {
-        $archivoPath = $this->archivo->store('actividades_juicios', 'public');
+        $archivoPath = app(\App\Services\JuicioStorageService::class)
+            ->store($this->archivo, $this->selected_id, 'actividades/adjuntos');
     }
 
     if ($this->editModeActividad) {
@@ -1683,7 +1684,8 @@ public function editParticipanteEnJuicio(){
         }
 
         // 4. SUBIR NUEVO ARCHIVO
-        $ruta = $this->aud_archivo->store('documentos_juicios', 'public');
+        $ruta = app(\App\Services\JuicioStorageService::class)
+            ->store($this->aud_archivo, $this->selected_id, 'audiencias');
         $extension = $this->aud_archivo->getClientOriginalExtension();
         $pesoKb = filesize($this->aud_archivo->getRealPath()) / 1024;
 
@@ -1824,7 +1826,8 @@ public function editParticipanteEnJuicio(){
         $extension = strtolower($this->doc_archivo->getClientOriginalExtension());
         $pesoKb = filesize($this->doc_archivo->getRealPath()) / 1024;
         $hash = hash_file('sha256', $this->doc_archivo->getRealPath());
-        $ruta = $this->doc_archivo->store('documentos_juicios', 'public');
+        $ruta = app(\App\Services\JuicioStorageService::class)
+            ->store($this->doc_archivo, $this->selected_id, 'documentos');
 
         $nuevoDoc = new \App\Models\Documento();
         $nuevoDoc->fill([
@@ -2708,8 +2711,13 @@ public function descargarFirmado($actividadId)
         $this->noty('No tiene permiso para descargar este documento.', 'noty', false, 'error');
         return;
     }
-    return response()->streamDownload(function () use ($actividad) {
-        echo \Storage::disk('actividades/firmados')->get($actividad->pdf_firmado_path);
+    $rutaFirmado = $actividad->pdf_firmado_path;
+    if (!\Storage::disk('public')->exists($rutaFirmado)) {
+        $rutaFirmado = 'actividades/firmados/' . $rutaFirmado;
+    }
+
+    return response()->streamDownload(function () use ($rutaFirmado) {
+        echo \Storage::disk('public')->get($rutaFirmado);
     }, $actividad->nombrePdf(), [
         'Content-Type' => 'application/pdf',
     ]);

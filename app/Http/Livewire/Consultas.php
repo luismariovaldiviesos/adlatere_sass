@@ -385,7 +385,10 @@ class Consultas extends Component
 
         $ruta = null;
         if ($this->comprobante) {
-            $ruta = $this->comprobante->store('documentos_juicios', 'public');
+            $ruta = $this->comprobante->store(
+                app(\App\Services\JuicioStorageService::class)->consultas($this->selected_id ?: 'nueva'),
+                'public'
+            );
         }
 
         $datos = [
@@ -648,7 +651,10 @@ class Consultas extends Component
 
         $ruta = $consulta->comprobante_ruta;
         if ($this->pagoComprobante) {
-            $ruta = $this->pagoComprobante->store('documentos_juicios', 'public');
+            $ruta = $this->pagoComprobante->store(
+                app(\App\Services\JuicioStorageService::class)->consultas($consulta->id),
+                'public'
+            );
         }
 
         $consulta->update([

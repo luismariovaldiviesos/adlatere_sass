@@ -126,7 +126,7 @@ class ActividadSignatureService
         $this->validarVigencia($certs['cert']);
 
         $pdfOriginalPath = $this->generarPdfOriginal($actividad);
-        $hashOriginal = hash_file('sha256', Storage::disk('public')->path('actividades/originales/' . $pdfOriginalPath));
+        $hashOriginal = hash_file('sha256', Storage::disk('public')->path($pdfOriginalPath));
         $pdfFirmadoPath = $this->firmarPdfConFirmaVisible($pdfOriginalPath, $certs, $credencial, $operador, $actividad, $hashOriginal);
 
         $actividad->update([
@@ -160,9 +160,9 @@ class ActividadSignatureService
             'origen_tipo' => 'Actividad',
             'origen_id' => $actividad->id,
             'nombre' => 'Actividad Firmada Electrónicamente - ' . ($actividad->tipoActividad->nombre ?? ''),
-            'ruta_archivo' => 'actividades/firmados/' . $pdfFirmadoPath,
+            'ruta_archivo' => $pdfFirmadoPath,
             'tipo_archivo' => 'pdf',
-            'tamaño_archivo' => round(Storage::disk('public')->size('actividades/firmados/' . $pdfFirmadoPath) / 1024, 2),
+            'tamaño_archivo' => round(Storage::disk('public')->size($pdfFirmadoPath) / 1024, 2),
         ]);
 
         $origenTexto = $origen === self::ORIGEN_DESPACHO ? 'certificado del despacho' : 'certificado personal';
@@ -208,9 +208,12 @@ class ActividadSignatureService
     private function generarPdfOriginal(Actividad $actividad): string
     {
         $pdfBytes = $this->pdfBytes($actividad);
-        $relativePath = $actividad->created_at->format('Y/m/') . "actividad_{$actividad->id}.pdf";
+        $relativePath = 'juicios/' . $actividad->juicio_id
+            . '/actividades/originales/'
+            . $actividad->created_at->format('Y/m/')
+            . "actividad_{$actividad->id}.pdf";
 
-        Storage::disk('public')->put('actividades/originales/' . $relativePath, $pdfBytes);
+        Storage::disk('public')->put($relativePath, $pdfBytes);
 
         return $relativePath;
     }
@@ -263,11 +266,12 @@ class ActividadSignatureService
         Actividad $actividad,
         string $hashOriginal
     ): string {
-        $originalFull = Storage::disk('public')->path('actividades/originales/' . $originalPath);
+        $originalFull = Storage::disk('public')->path($originalPath);
         $baseName = basename($originalPath, '.pdf');
         $pdfFirmadoName = $baseName . '_firmado_' . time() . '.pdf';
-        $relativeDir = dirname($originalPath);
-        $outputDir = 'actividades/firmados' . ($relativeDir !== '.' ? '/' . $relativeDir : '');
+        $outputDir = 'juicios/' . $actividad->juicio_id
+            . '/actividades/firmados/'
+            . $actividad->created_at->format('Y/m');
 
         Storage::disk('public')->makeDirectory($outputDir);
         $pdfFirmadoFull = Storage::disk('public')->path($outputDir . '/' . $pdfFirmadoName);
@@ -310,7 +314,7 @@ class ActividadSignatureService
         $pdf->setSignature($certs['cert'], $certs['pkey'], '', '', 2, $info);
         $pdf->Output($pdfFirmadoFull, 'F');
 
-        return ($relativeDir !== '.' ? $relativeDir . '/' : '') . $pdfFirmadoName;
+        return $outputDir . '/' . $pdfFirmadoName;
     }
 
     private function resolverCredencial(User $operador, string $origen, ?string $personalPath = null): array

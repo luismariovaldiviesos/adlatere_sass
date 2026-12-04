@@ -679,7 +679,11 @@ class Tareas extends Component
             'adjunto.mimes' => 'Solo PDF, Word o imágenes.',
             'adjunto.max' => 'Máximo 10 MB.',
         ]);
-        $ruta = $this->adjunto->store('tarea_adjuntos', 'public');
+        $storage = app(\App\Services\JuicioStorageService::class);
+        $ruta = $t->juicio_id
+            ? $storage->store($this->adjunto, $t->juicio_id, 'tareas')
+            : $this->adjunto->store('tareas/' . $t->id, 'public');
+
         $adj = \App\Models\TareaAdjunto::create([
             'tarea_id' => $t->id,
             'user_id' => auth()->id(),
