@@ -556,6 +556,7 @@ class Tareas extends Component
             $act = Actividad::create([
                 'juicio_id' => $t->juicio_id,
                 'tipo_actividad_id' => $tipo->id,
+                'estado_procesal_id' => $t->juicio->estado_procesal_id ?? null,
                 'user_id' => auth()->id(),
                 'origen' => 'Interno',
                 'fecha_actividad' => now(),

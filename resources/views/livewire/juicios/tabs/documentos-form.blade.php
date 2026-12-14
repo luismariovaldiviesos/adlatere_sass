@@ -72,12 +72,26 @@
 
     <div class="col-span-12 md:col-span-3">
         <label class="form-label text-sm font-medium">Etapa procesal</label>
-        <select wire:model.defer="doc_estado_procesal_id" class="form-select">
+        <select wire:model.defer="doc_estado_procesal_id" class="form-select" @if($doc_vinculo_tipo === 'actividad' && $doc_usar_etapa_actividad) disabled @endif>
             <option value="">Sin etapa</option>
-            @foreach($estados_procesales as $estado)
-                <option value="{{ $estado->id }}">{{ $estado->nombre }}</option>
+            @php
+                $estadosPorFase = collect($estados_procesales)->groupBy(fn ($estado) => $estado->fase->nombre ?? 'Sin fase');
+            @endphp
+            @foreach($estadosPorFase as $fase => $estadosFase)
+                <optgroup label="{{ $fase }}">
+                    @foreach($estadosFase as $estado)
+                        <option value="{{ $estado->id }}">{{ $estado->nombre }}</option>
+                    @endforeach
+                </optgroup>
             @endforeach
         </select>
+        @if($doc_vinculo_tipo === 'actividad')
+            <label class="flex items-center gap-2 mt-2 text-xs text-slate-600 cursor-pointer">
+                <input type="checkbox" wire:model="doc_usar_etapa_actividad" class="form-check-input">
+                <span>El documento pertenece a la etapa procesal de este escrito</span>
+            </label>
+            <p class="text-xs text-slate-400 mt-1">Se hereda la etapa del escrito seleccionado. Desmarque para elegir otra etapa.</p>
+        @endif
         @error('doc_estado_procesal_id') <span class="text-red-600 text-xs block mt-1">{{ $message }}</span> @enderror
     </div>
 

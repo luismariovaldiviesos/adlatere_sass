@@ -9,17 +9,6 @@
     @if($puedeTramitar ?? false)
     <div class="grid grid-cols-12 gap-6 items-end">
         
-        {{-- CAMBIO DE ESTADO PROCESAL (Requerimiento Técnico) --}}
-        <div class="col-span-12 md:col-span-4">
-            <label class="form-label text-base font-bold text-primary text-xl">¿Cambiar Estado Procesal?</label>
-            <select wire:model.defer="nuevo_estado_id" class="form-select h-12 text-lg border-primary">
-                <option value="">Mantener estado actual...</option>
-                @foreach($estados_procesales as $estado)
-                    <option value="{{ $estado->id }}">{{ $estado->nombre }}</option>
-                @endforeach
-            </select>
-        </div>
-
         {{-- TIPO ACTIVIDAD (Vinculado a Plantillas) --}}
         <div class="col-span-12 md:col-span-4 flex items-end gap-2">
             <div class="flex-1">

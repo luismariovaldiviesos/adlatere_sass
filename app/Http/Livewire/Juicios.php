@@ -92,6 +92,7 @@ class Juicios extends Component
     public $doc_descripcion;
     public $doc_vinculo_tipo = 'expediente';
     public $doc_vinculo_id = null;
+    public $doc_usar_etapa_actividad = true;
     public $doc_modal = false;
     public $doc_contexto_titulo = '';
     public $doc_filtro_vinculo = 'todos';
@@ -718,7 +719,7 @@ class Juicios extends Component
         if ($this->form && $this->juicio) {
             $this->juicio->loadMissing([
                 'documentos.tipoDocumento',
-                'documentos.estadoProcesal',
+                'documentos.estadoProcesal.fase',
                 'documentos.vinculos.vinculable',
                 'actividades.documentos',
                 'audiencias.documentos',
@@ -820,8 +821,9 @@ class Juicios extends Component
         $this->reset('cod_satje','asunto_id','unidad_id','provincia_id','canton_id','materia_id',
         'procedimiento_id','estado_procesal_id','fecha_inicio','prioridad','selected_id','search',
         'doc_nombre','doc_descripcion','doc_archivo','doc_tipo_documento_id','doc_estado_procesal_id','doc_vinculo_id',
-        'doc_modal','doc_contexto_titulo');
+        'doc_usar_etapa_actividad','doc_modal','doc_contexto_titulo');
         $this->doc_vinculo_tipo = 'expediente';
+        $this->doc_usar_etapa_actividad = true;
         $this->cantones = [];
         $this->unidades_judiciales = [];
         $this->materias = [];
@@ -1483,13 +1485,14 @@ public function editParticipanteEnJuicio(){
                 'descripcion' => $this->descripcion,
                 'contenido' => $this->contenido,
                 'archivo' => $archivoPath ? $archivoPath : $actividad->archivo,
-                 'estado_firma' => $nuevoEstadoFirma,  // ← AGREGAR ESTO
+                'estado_procesal_id' => $actividad->estado_procesal_id ?: $this->estado_procesal_id,
+                'estado_firma' => $nuevoEstadoFirma,
             ]);
             $this->noty('Actividad actualizada', 'noty', false);
             \App\Models\JuicioHistorialEstado::create([
                 'juicio_id'          => $this->selected_id,
                 'user_id'            => auth()->id(),
-                'estado_procesal_id' => $this->nuevo_estado_id ?? $this->estado_procesal_id,
+                'estado_procesal_id' => $actividad->estado_procesal_id ?: $this->estado_procesal_id,
                 'tipo_movimiento'    => 'actividad_editada',
                 'referencia_tipo'    => 'Actividad',
                 'referencia_id'      => $actividad->id,
@@ -1513,13 +1516,14 @@ public function editParticipanteEnJuicio(){
             'descripcion' => $this->descripcion,
             'contenido' => $this->contenido,
             'archivo' => $archivoPath,
-            'estado_firma' => $estadoFirmaInicial,  // ← AGREGAR ESTO
+            'estado_procesal_id' => $this->estado_procesal_id,
+            'estado_firma' => $estadoFirmaInicial,
         ]);
         $this->noty('Actividad registrada', 'noty', false);
         \App\Models\JuicioHistorialEstado::create([
         'juicio_id'          => $this->selected_id,
         'user_id'            => auth()->id(),
-        'estado_procesal_id' => $this->nuevo_estado_id ?? $this->estado_procesal_id,
+        'estado_procesal_id' => $nuevaActividad->estado_procesal_id ?: $this->estado_procesal_id,
         'tipo_movimiento'    => 'actividad_creada',
         'referencia_tipo'    => 'Actividad',
         'referencia_id'      => $nuevaActividad->id,
@@ -1528,15 +1532,9 @@ public function editParticipanteEnJuicio(){
         
     }
 
-    // MEJORA: Si se seleccionó un nuevo estado, actualizar la carátula del juicio
-    if ($this->nuevo_estado_id) {
-        $juicio = $this->cargarJuicioMaestro();
-        if (!$juicio) { $this->noty('No tiene permiso para ver este juicio.', 'noty', false); return; }
-        $juicio->update(['estado_procesal_id' => $this->nuevo_estado_id]);
-        $this->estado_procesal_id = $this->nuevo_estado_id; // Sincronizar UI
-    }
+    // El estado procesal se modifica únicamente desde la carátula.
+    // La actividad conserva el estado vigente al momento de su creación.
 
-    // Recargar solo actividades y estado procesal (lo único que pudo cambiar aquí)
     if ($this->juicio) $this->juicio->load('actividades.tipoActividad', 'actividades.documentos', 'estadoProcesal');
 
     $this->resetActividadInputs();
@@ -1726,7 +1724,7 @@ public function editParticipanteEnJuicio(){
         $this->aud_archivo = null;
     }
         // Refrescar solo audiencias y documentos del expediente
-        if ($this->juicio) $this->juicio->load('audiencias.documentos', 'documentos.tipoDocumento', 'documentos.estadoProcesal', 'documentos.vinculos.vinculable');
+        if ($this->juicio) $this->juicio->load('audiencias.documentos', 'documentos.tipoDocumento', 'documentos.estadoProcesal.fase', 'documentos.vinculos.vinculable');
         $this->resetAudienciaInputs();
    }
 
@@ -1790,7 +1788,13 @@ public function editParticipanteEnJuicio(){
         $reglas = [
             'doc_nombre' => 'required|string|max:255',
             'doc_tipo_documento_id' => 'required|exists:tipos_documentos,id',
-            'doc_estado_procesal_id' => 'nullable|exists:estados_procesales,id',
+            'doc_estado_procesal_id' => [
+                'nullable',
+                Rule::exists('estados_procesales', 'id')->whereIn(
+                    'fase_id',
+                    \App\Models\Fase::where('materia_id', $this->materia_id)->pluck('id')
+                ),
+            ],
             'doc_descripcion' => 'nullable|string|max:2000',
             'doc_vinculo_tipo' => 'required|in:expediente,actividad,audiencia,consulta',
             'doc_archivo' => 'required|file|max:10240|mimes:pdf,doc,docx,jpg,jpeg,png,xls,xlsx',
@@ -1823,6 +1827,14 @@ public function editParticipanteEnJuicio(){
             }
         }
 
+        $estadoDocumento = $this->doc_estado_procesal_id ?: $this->estado_procesal_id;
+
+        if ($this->doc_vinculo_tipo === 'actividad'
+            && $this->doc_usar_etapa_actividad
+            && $destino instanceof \App\Models\Actividad) {
+            $estadoDocumento = $destino->estado_procesal_id ?: $this->estado_procesal_id;
+        }
+
         $extension = strtolower($this->doc_archivo->getClientOriginalExtension());
         $pesoKb = filesize($this->doc_archivo->getRealPath()) / 1024;
         $hash = hash_file('sha256', $this->doc_archivo->getRealPath());
@@ -1833,7 +1845,7 @@ public function editParticipanteEnJuicio(){
         $nuevoDoc->fill([
             'juicio_id' => $this->selected_id,
             'tipo_documento_id' => $this->doc_tipo_documento_id,
-            'estado_procesal_id' => $this->doc_estado_procesal_id ?: $this->estado_procesal_id,
+            'estado_procesal_id' => $estadoDocumento,
             'nombre' => $this->doc_nombre,
             'descripcion' => $this->doc_descripcion,
             'fecha_documento' => now()->toDateString(),
@@ -1870,7 +1882,7 @@ public function editParticipanteEnJuicio(){
         $this->resetValidation();
 
         if ($this->juicio) {
-            $this->juicio->load('documentos.tipoDocumento', 'documentos.estadoProcesal', 'documentos.vinculos.vinculable', 'actividades.documentos', 'audiencias.documentos');
+            $this->juicio->load('documentos.tipoDocumento', 'documentos.estadoProcesal.fase', 'documentos.vinculos.vinculable', 'actividades.documentos', 'audiencias.documentos');
         }
     }
 
@@ -1884,6 +1896,8 @@ public function editParticipanteEnJuicio(){
     public function updatedDocVinculoTipo($value)
     {
         $this->doc_vinculo_id = null;
+        $this->doc_estado_procesal_id = $this->estado_procesal_id;
+        $this->doc_usar_etapa_actividad = ($value === 'actividad');
         $this->doc_contexto_titulo = $value === 'expediente' ? 'Expediente del juicio' : '';
         $this->resetValidation('doc_vinculo_id');
     }
@@ -1892,6 +1906,21 @@ public function editParticipanteEnJuicio(){
     {
         $destino = $this->resolverDocumentoVinculo();
         $this->doc_contexto_titulo = $destino ? $this->etiquetaDocumentoVinculo($destino) : '';
+
+        if ($this->doc_vinculo_tipo === 'actividad' && $destino instanceof \App\Models\Actividad) {
+            $this->doc_usar_etapa_actividad = true;
+            $this->doc_estado_procesal_id = $destino->estado_procesal_id ?: $this->estado_procesal_id;
+        }
+    }
+
+    public function updatedDocUsarEtapaActividad($value)
+    {
+        if ($value && $this->doc_vinculo_tipo === 'actividad') {
+            $destino = $this->resolverDocumentoVinculo();
+            if ($destino instanceof \App\Models\Actividad) {
+                $this->doc_estado_procesal_id = $destino->estado_procesal_id ?: $this->estado_procesal_id;
+            }
+        }
     }
 
     private function etiquetaDocumentoVinculo($destino): string
@@ -1934,7 +1963,15 @@ public function editParticipanteEnJuicio(){
         $this->doc_vinculo_tipo = $tipo;
         $this->doc_vinculo_id = $id;
         $this->doc_contexto_titulo = $titulo;
-        $this->doc_estado_procesal_id = $this->doc_estado_procesal_id ?: $this->estado_procesal_id;
+        $this->doc_usar_etapa_actividad = ($tipo === 'actividad');
+
+        if ($tipo === 'actividad') {
+            $actividad = \App\Models\Actividad::find($id);
+            $this->doc_estado_procesal_id = $actividad?->estado_procesal_id ?: $this->estado_procesal_id;
+        } else {
+            $this->doc_estado_procesal_id = $this->estado_procesal_id;
+        }
+
         $this->doc_modal = true;
         $this->resetValidation();
     }
@@ -2003,7 +2040,7 @@ public function editParticipanteEnJuicio(){
             'descripcion'     => 'Se eliminó el documento: ' . $docNombre,
         ]);
         $this->noty('Documento eliminado.', 'noty', false);
-        if ($this->juicio) $this->juicio->load('documentos.tipoDocumento', 'documentos.estadoProcesal', 'documentos.vinculos.vinculable');
+        if ($this->juicio) $this->juicio->load('documentos.tipoDocumento', 'documentos.estadoProcesal.fase', 'documentos.vinculos.vinculable');
     }
 
 

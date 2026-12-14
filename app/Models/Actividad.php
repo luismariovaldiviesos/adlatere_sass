@@ -14,6 +14,7 @@ class Actividad extends Model
     protected $fillable = [
         'juicio_id',
         'tipo_actividad_id',
+        'estado_procesal_id',
         'user_id',
         'origen',
         'fecha_actividad',
@@ -82,6 +83,10 @@ class Actividad extends Model
 
    public function tipoActividad(){
         return $this->belongsTo(TipoActividad::class, 'tipo_actividad_id');
+   }
+
+   public function estadoProcesal(){
+        return $this->belongsTo(EstadoProcesal::class, 'estado_procesal_id');
    }
 
    public function firmadoPor(){

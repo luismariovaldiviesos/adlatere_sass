@@ -120,7 +120,14 @@
                                             </td>
                                             <td><span class="uppercase text-xs font-bold text-slate-500">{{ $doc->tipo_archivo }}</span></td>
                                             <td class="text-sm text-slate-600 min-w-[220px]">{{ $doc->vinculado_a }}</td>
-                                            <td class="text-sm text-slate-600">{{ $doc->estadoProcesal->nombre ?? '—' }}</td>
+                                            <td class="text-sm text-slate-600">
+                                                @if($doc->estadoProcesal)
+                                                    <div class="font-medium">{{ $doc->estadoProcesal->fase->nombre ?? 'Sin fase' }}</div>
+                                                    <div class="text-xs text-slate-500">{{ $doc->estadoProcesal->nombre }}</div>
+                                                @else
+                                                    —
+                                                @endif
+                                            </td>
                                             <td>{{ $doc->created_at->format('d M Y') }}</td>
                                             <td class="text-slate-500">{{ number_format($doc->peso_kb / 1024, 2) }} MB</td>
                                             <td class="table-report__action w-56">

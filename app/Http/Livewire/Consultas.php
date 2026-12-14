@@ -984,6 +984,7 @@ class Consultas extends Component
                     Actividad::create([
                         'juicio_id'         => $juicio->id,
                         'tipo_actividad_id' => $tipo->id,
+                        'estado_procesal_id' => $juicio->estado_procesal_id,
                         'user_id'           => $consulta->abogado_id ?: auth()->id(),
                         'origen'            => 'Interno',
                         'fecha_actividad'   => now(),
