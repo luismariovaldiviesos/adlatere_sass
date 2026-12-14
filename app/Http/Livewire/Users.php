@@ -17,7 +17,7 @@ class Users extends Component
 {
     use WithPagination, WithFileUploads;
 
-    public $name='', $ci='', $phone ='', $email='', $profile ='', $status = 'ACTIVE',  $password='',
+    public $name='', $ci='', $matricula_profesional='', $phone ='', $email='', $profile ='', $status = 'ACTIVE',  $password='',
     $temppass='', $selected_id ='', $search ='';
     public $componentName = 'Usuarios', $form  = false;
 
@@ -84,8 +84,8 @@ class Users extends Component
     {
         $this->resetValidation();
         $this->resetPage();
-        $this->reset('name','ci','phone', 'status','selected_id','temppass','search','componentName', 
-        'email','password','profile','form','especialidadesSeleccionadas','searchEspecialidad', 
+        $this->reset('name','ci','matricula_profesional','phone', 'status','selected_id','temppass','search','componentName',
+        'email','password','profile','form','especialidadesSeleccionadas','searchEspecialidad',
         'firma_archivo', 'firma_password', 'tieneFirma', 'puedeFirmarDespacho',
         'requiereReemplazo', 'reemplazo_id', 'casosAfectados' );  
         $this->profile = '';
@@ -97,6 +97,7 @@ class Users extends Component
         $this->selected_id = $user->id;
         $this->name = $user->name;
         $this->ci =  $user->ci;
+        $this->matricula_profesional = $user->matricula_profesional;
         $this->phone =  $user->phone;
         $this->email = $user->email;
         $this->profile = $user->profile;
@@ -130,6 +131,12 @@ class Users extends Component
     {
         // 1. Validar datos de usuario
         $this->validate(User::rules($this->selected_id), User::$messages);
+
+        $this->validate([
+            'matricula_profesional' => 'required_if:profile,Abogado|nullable|string|max:30',
+        ], [
+            'matricula_profesional.required_if' => 'Ingrese la matrícula profesional del abogado.',
+        ]);
 
         // 2. Validar firma: ambos o ninguno, formato correcto
         $this->validate([
@@ -166,6 +173,7 @@ class Users extends Component
             [
                 'name' =>  $this->name,
                 'ci' => $this->ci,
+                'matricula_profesional' => $this->matricula_profesional ?: null,
                 'phone' => $this->phone,
                 'email' =>  $this->email,
                 'profile' =>  $this->profile,

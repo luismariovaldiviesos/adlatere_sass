@@ -36,6 +36,7 @@ class User extends Authenticatable
     protected $fillable = [
         'name',
         'ci',
+        'matricula_profesional',
         'phone',
         'email',
         'profile',
@@ -76,6 +77,7 @@ class User extends Authenticatable
             [
                 'name' => 'required|min:3|max:50|string|unique:users',
                 'ci' => 'required|min:10|max:13|unique:users',
+                'matricula_profesional' => 'nullable|string|max:30|unique:users,matricula_profesional',
                 'phone' => 'required',
                 'email' => 'required|email|unique:users',
                 'profile'=> ['required', Rule::exists('roles', 'name')],
@@ -88,6 +90,7 @@ class User extends Authenticatable
             [
                 'name' => "required|min:3|max:50|string|unique:users,name,{$id}",
                 'ci' => "required|min:10|max:13|unique:users,ci,{$id}",
+                'matricula_profesional' => "nullable|string|max:30|unique:users,matricula_profesional,{$id}",
                 'phone' => 'required',
                 'email' => "required|email|unique:users,email,{$id}",
                 'profile'=> ['required', Rule::exists('roles', 'name')],

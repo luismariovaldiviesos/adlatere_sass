@@ -18,12 +18,17 @@ class ActividadSignatureService
 
     public function opcionesFirma(Actividad $actividad, User $operador, ?string $personalPath = null): array
     {
-        $actividad->loadMissing(['tipoActividad', 'juicio.abogados']);
+        $actividad->loadMissing(['tipoActividad', 'juicio.abogados', 'firmante']);
 
         $config = Setting::first();
         $modo = $this->modoFirma($config);
         $esAbogado = $this->esAbogado($operador);
         $esPatrocinador = $esAbogado && $this->esPatrocinador($actividad, $operador);
+        $firmante = $actividad->firmante;
+        $esFirmante = !$firmante || (int) $firmante->id === (int) $operador->id;
+        $tieneMatricula = $firmante
+            ? !empty($firmante->matricula_profesional)
+            : !empty($operador->matricula_profesional);
 
         $puedePersonal = $this->permitePersonal($config)
             && $operador->can('firmar_actividad')
@@ -54,6 +59,8 @@ class ActividadSignatureService
             $puedeFirmar = $puedeFirmar && ($personal['permitido'] || $despacho['disponible']);
         }
 
+        $puedeFirmar = $puedeFirmar && $esFirmante && $tieneMatricula;
+
         if ($modo === 'predeterminado' || $modo === 'automatico') {
             $predeterminado = $despacho['disponible']
                 ? self::ORIGEN_DESPACHO
@@ -73,6 +80,10 @@ class ActividadSignatureService
             $mensaje = 'La actividad ya está firmada.';
         } elseif (!$esPatrocinador) {
             $mensaje = 'Solo el abogado patrocinador del juicio puede firmar esta actividad.';
+        } elseif (!$esFirmante) {
+            $mensaje = 'Debe firmar el abogado representante designado para esta actividad.';
+        } elseif (!$tieneMatricula) {
+            $mensaje = 'El abogado firmante no tiene matrícula profesional registrada.';
         } elseif ($modo === 'automatico' && !$despacho['disponible']) {
             $mensaje = 'La política del despacho exige el certificado institucional, pero no está disponible.';
         } elseif (!$personal['permitido'] && !$despacho['disponible']) {
@@ -125,6 +136,21 @@ class ActividadSignatureService
         $certs = $this->cargarPkcs12($credencial['path'], $password);
         $this->validarVigencia($certs['cert']);
 
+        $firmante = $actividad->firmante ?: $operador;
+
+        if (empty($firmante->matricula_profesional)) {
+            throw new \Exception('El abogado firmante no tiene matrícula profesional registrada.');
+        }
+
+        if (!$actividad->firmante_user_id) {
+            $actividad->firmante_user_id = $firmante->id;
+            $actividad->firmante_nombre = $firmante->name;
+            $actividad->firmante_ci = $firmante->ci;
+            $actividad->firmante_matricula = $firmante->matricula_profesional;
+            $actividad->firmante_cargo = 'Abogado Patrocinador / Representante';
+            $actividad->saveQuietly();
+        }
+
         $pdfOriginalPath = $this->generarPdfOriginal($actividad);
         $hashOriginal = hash_file('sha256', Storage::disk('public')->path($pdfOriginalPath));
         $pdfFirmadoPath = $this->firmarPdfConFirmaVisible($pdfOriginalPath, $certs, $credencial, $operador, $actividad, $hashOriginal);
@@ -148,6 +174,11 @@ class ActividadSignatureService
                 'cert_valid_from' => $certs['valid_from'],
                 'cert_valid_to' => $certs['valid_to'],
                 'titular' => $certs['titular'],
+                'firmante_user_id' => $firmante->id,
+                'firmante_nombre' => $firmante->name,
+                'firmante_ci' => $firmante->ci,
+                'firmante_matricula' => $firmante->matricula_profesional,
+                'firmante_cargo' => 'Abogado Patrocinador / Representante',
                 'operator_user_id' => $operador->id,
                 'operator_name' => $operador->name,
                 'algorithm' => 'sha256WithRSAEncryption',
@@ -188,7 +219,7 @@ class ActividadSignatureService
 
     public function pdfBytes(Actividad $actividad): string
     {
-        $actividad->loadMissing(['juicio.actores', 'juicio.demandados', 'tipoActividad', 'user']);
+        $actividad->loadMissing(['juicio.actores', 'juicio.demandados', 'tipoActividad', 'user', 'firmante']);
 
         $html = view('pdf.actividad', [
             'actividad' => $actividad,

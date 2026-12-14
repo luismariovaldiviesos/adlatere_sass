@@ -20,9 +20,15 @@
             </div>
 
             <div class="col-span-12 sm:col-span-6">
-                <label class="form-label">Cédula / RUC</label>
+                <label class="form-label">Número de cédula / RUC</label>
                 <input wire:model.defer="qa_ci" id="qa_ci" type="text" class="form-control" maxlength="13">
                 @error('qa_ci') <span class="text-theme-6 text-sm">{{ $message }}</span> @enderror
+            </div>
+
+            <div class="col-span-12 sm:col-span-6">
+                <label class="form-label">Matrícula profesional</label>
+                <input wire:model.defer="qa_matricula" id="qa_matricula" type="text" class="form-control" maxlength="30">
+                @error('qa_matricula') <span class="text-theme-6 text-sm">{{ $message }}</span> @enderror
             </div>
 
             <div class="col-span-12 sm:col-span-6">

@@ -161,6 +161,19 @@
                     </div>
 
                     <div class="px-6 pb-5">
+                        @if($actividadAFirmar)
+                        <div class="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                            <div class="text-xs uppercase tracking-wide text-slate-500 font-bold">Firmante legal del escrito</div>
+                            <div class="font-semibold text-slate-800 mt-1">
+                                Ab. {{ $actividadAFirmar->firmante_nombre ?: ($actividadAFirmar->user->name ?? '—') }}
+                            </div>
+                            <div class="text-sm text-slate-600">
+                                Matrícula profesional:
+                                <strong>{{ $actividadAFirmar->firmante_matricula ?: ($actividadAFirmar->user->matricula_profesional ?? 'No registrada') }}</strong>
+                            </div>
+                        </div>
+                        @endif
+
                         <div class="mb-4">
                             <div class="flex items-center justify-between gap-3 mb-2">
                                 <h3 class="font-bold text-slate-800">Escoja el certificado con el cual va a firmar la actividad</h3>

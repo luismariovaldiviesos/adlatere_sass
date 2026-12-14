@@ -34,6 +34,15 @@
                             @enderror
                         </div>
                     </div>
+
+                    <div class="mt-3">
+                        <label class="form-label">Matrícula profesional</label>
+                        <input wire:model.defer="matricula_profesional" type="text" class="form-control form-control-lg" placeholder="Ej: 12-34567" maxlength="30">
+                        <small class="text-muted">Obligatoria para abogados. Se imprimirá junto a la firma en los escritos.</small>
+                        @error('matricula_profesional')
+                            <x-alert msg="{{ $message }}" />
+                        @enderror
+                    </div>
                 </div>
 
                 <div class="mt-3">

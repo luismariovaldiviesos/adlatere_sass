@@ -28,7 +28,11 @@
             </div>
         </div>
 
-        <div class="col-span-12 md:col-span-4 flex gap-2">
+        <div class="col-span-12 md:col-span-4 flex flex-col sm:flex-row gap-2">
+            <select wire:model.defer="abogado_rol_juicio" class="form-select h-12">
+                <option value="Abogado Patrocinador">Patrocinador / Representante</option>
+                <option value="Abogado Tramitador">Tramitador</option>
+            </select>
             <button type="button" class="btn btn-primary text-lg px-4 py-2.5 flex-1 h-12 flex justify-center items-center" wire:click="addAbogado">
                 <i class="fas fa-plus mr-2"></i> Asignar
             </button>
@@ -44,6 +48,7 @@
             <thead>
                 <tr class="bg-gray-200 text-gray-700">
                     <th class="p-4 font-bold border-b-2">Nombre Completo</th>
+                    <th class="p-4 font-bold border-b-2">Rol / Matrícula</th>
                     <th class="p-4 font-bold border-b-2">Correo / Especialidad</th>
                     <th class="p-4 font-bold border-b-2 text-center">Acciones</th>
                 </tr>
@@ -60,16 +65,32 @@
 
                 @forelse($abogadosAsignados as $abg)
                 <tr wire:key="abogado-asignado-{{ $abg->id }}" class="hover:bg-gray-100 transition-colors duration-200">
-                    <td class="p-4 border-b font-medium">{{ $abg->name }}</td>
+                    <td class="p-4 border-b font-medium">
+                        {{ $abg->name }}
+                        @if((int) ($juicio->abogado_representante_id ?? 0) === (int) $abg->id)
+                            <span class="ml-2 px-2 py-0.5 rounded-full bg-green-100 text-green-700 text-xs font-bold">REPRESENTANTE</span>
+                        @endif
+                    </td>
+                    <td class="p-4 border-b">
+                        <small class="block font-medium">{{ $abg->pivot->rol_en_juicio }}</small>
+                        <small class="text-gray-500 block">Matrícula: {{ $abg->matricula_profesional ?: 'Sin registrar' }}</small>
+                    </td>
                     <td class="p-4 border-b">
                         <small class="block">{{ $abg->email }}</small>
                         <small class="text-gray-500 block">{{ $abg->especialidades->pluck('nombre')->implode(', ') ?? 'N/A' }}</small>
                     </td>
                     <td class="p-4 text-center border-b">
                         @if($puedeGestionarPatrocinador ?? false)
-                        <button type="button" class="btn btn-outline-danger btn-sm" wire:click="removeAbogado({{ $abg->id }})" title="Remover del Juicio">
-                            <i class="fas fa-trash"></i>
-                        </button>
+                        <div class="flex justify-center gap-1">
+                            @if(str_contains(strtolower($abg->pivot->rol_en_juicio ?? ''), 'patrocinador'))
+                            <button type="button" class="btn btn-outline-success btn-sm" wire:click="marcarRepresentante({{ $abg->id }})" title="Designar representante">
+                                <i class="fas fa-star"></i>
+                            </button>
+                            @endif
+                            <button type="button" class="btn btn-outline-danger btn-sm" wire:click="removeAbogado({{ $abg->id }})" title="Remover del Juicio">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </div>
                         @else
                         <span class="text-gray-400 text-sm">Solo lectura</span>
                         @endif
@@ -77,7 +98,7 @@
                 </tr>
                 @empty
                 <tr>
-                    <td colspan="3" class="p-10 text-center text-gray-500 text-lg">
+                    <td colspan="4" class="p-10 text-center text-gray-500 text-lg">
                         <i class="fas fa-user-tie fa-3x mb-3 text-gray-300 block"></i>
                         Aún no hay abogados asignados a este juicio.
                     </td>

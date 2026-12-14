@@ -68,6 +68,7 @@ class Juicios extends Component
     //propiedades para las actividades
     public $actividades = [];
     public $tipo_actividad_id, $origen = 'Interno', $fecha_actividad, $descripcion, $contenido, $nuevo_estado_id;
+    public $firmante_user_id;
     public $archivo;
     public $tiene_plantilla_disponible = false;
     public $plantillas_disponibles = [];
@@ -113,7 +114,8 @@ class Juicios extends Component
 
     // creación rápida de abogados y funcionarios
     public $showQuickAbogado = false;
-    public $qa_name = '', $qa_ci = '', $qa_phone = '', $qa_email = '', $qa_password = '', $qa_password_confirmation = '';
+    public $qa_name = '', $qa_ci = '', $qa_matricula = '', $qa_phone = '', $qa_email = '', $qa_password = '', $qa_password_confirmation = '';
+    public $abogado_rol_juicio = 'Abogado Patrocinador';
 
     public $showQuickFuncionario = false;
     public $qf_nombre = '', $qf_cargo = '', $qf_telefono = '', $qf_email = '', $qf_rol_en_juicio = '';
@@ -192,7 +194,7 @@ class Juicios extends Component
             'asunto.procedimiento.materia',
             'unidadJudicial.canton.provincia',
             'actores.canton', 'demandados.canton', 'estadoProcesal',
-            'abogados',
+            'abogados', 'abogadoRepresentante',
         ]);
         if (!$this->esAdmin() && !$this->esAsistente()) {
             $uid = auth()->id();
@@ -431,12 +433,11 @@ class Juicios extends Component
         }
         $uid = auth()->id();
         $n = $j->abogados->filter(function($a) use ($uid) {
-            if ((int) $a->id !== (int) $uid) return false;
-            $rol = strtolower(trim($a->pivot->rol_en_juicio ?? ''));
-            return str_contains($rol, 'abogado') && str_contains($rol, 'patrocinador');
+            return (int) $a->id === (int) $uid
+                && ($a->profile ?? '') === 'Abogado';
         })->count();
         if ($n < 1) {
-            $this->noty('Solo el abogado patrocinador asignado puede tramitar en este juicio.', 'noty', false);
+            $this->noty('Solo un abogado asignado al juicio puede tramitar en él.', 'noty', false);
             return false;
         }
         return true;
@@ -557,7 +558,12 @@ class Juicios extends Component
 
     private function puedeTramitarActual($juicio)
     {
-        return $juicio && $this->esAbogado() && $this->esPatrocinadorActual($juicio);
+        if (!$juicio || !$this->esAbogado()) return false;
+
+        return $juicio->abogados->contains(function($a) {
+            return (int) $a->id === (int) auth()->id()
+                && ($a->profile ?? '') === 'Abogado';
+        });
     }
 
     // buscador dinamico para sujetos procesales
@@ -933,6 +939,8 @@ class Juicios extends Component
         if ($eraNuevo) {
             if ($idAb && !$juicio->abogados()->where('user_id', $idAb)->exists()) {
                 $juicio->abogados()->attach($idAb, ['rol_en_juicio' => 'Abogado Patrocinador']);
+                $juicio->abogado_representante_id = $idAb;
+                $juicio->saveQuietly();
                 \App\Services\Notificador::enviar(\App\Services\Notificador::sinActor([$idAb]), \App\Services\Notificador::payload(
                     'Caso asignado',
                     'Se te asignó el caso ' . ($juicio->cod_satje ?: '#' . $juicio->id) . '.',
@@ -1216,6 +1224,7 @@ class Juicios extends Component
         $this->asunto_id = $juicio->asunto_id;
         $this->estado_procesal_id = $juicio->estado_procesal_id;
         $this->doc_estado_procesal_id = $juicio->estado_procesal_id;
+        $this->firmante_user_id = $juicio->abogado_representante_id ?: null;
         $this->fecha_inicio = Carbon::parse($juicio->fecha_inicio)->format('Y-m-d');
         $this->prioridad = $juicio->prioridad;
         
@@ -1467,6 +1476,22 @@ public function editParticipanteEnJuicio(){
             ->store($this->archivo, $this->selected_id, 'actividades/adjuntos');
     }
 
+    $juicio = $this->cargarJuicioMaestro();
+    $firmante = $this->resolverFirmanteActividad($juicio);
+    $firmanteData = $firmante ? [
+        'firmante_user_id' => $firmante->id,
+        'firmante_nombre' => $firmante->name,
+        'firmante_ci' => $firmante->ci,
+        'firmante_matricula' => $firmante->matricula_profesional,
+        'firmante_cargo' => 'Abogado Patrocinador / Representante',
+    ] : [
+        'firmante_user_id' => null,
+        'firmante_nombre' => null,
+        'firmante_ci' => null,
+        'firmante_matricula' => null,
+        'firmante_cargo' => null,
+    ];
+
     if ($this->editModeActividad) {
             $actividad = \App\Models\Actividad::where('id', $this->selected_actividad_id)->where('juicio_id', $this->selected_id)->first();
             if (!$actividad) { $this->noty('Actividad no encontrada en este juicio.', 'noty', false, 'error'); return; }
@@ -1487,7 +1512,7 @@ public function editParticipanteEnJuicio(){
                 'archivo' => $archivoPath ? $archivoPath : $actividad->archivo,
                 'estado_procesal_id' => $actividad->estado_procesal_id ?: $this->estado_procesal_id,
                 'estado_firma' => $nuevoEstadoFirma,
-            ]);
+            ] + $firmanteData);
             $this->noty('Actividad actualizada', 'noty', false);
             \App\Models\JuicioHistorialEstado::create([
                 'juicio_id'          => $this->selected_id,
@@ -1518,7 +1543,7 @@ public function editParticipanteEnJuicio(){
             'archivo' => $archivoPath,
             'estado_procesal_id' => $this->estado_procesal_id,
             'estado_firma' => $estadoFirmaInicial,
-        ]);
+        ] + $firmanteData);
         $this->noty('Actividad registrada', 'noty', false);
         \App\Models\JuicioHistorialEstado::create([
         'juicio_id'          => $this->selected_id,
@@ -1554,6 +1579,7 @@ public function editParticipanteEnJuicio(){
         $this->fecha_actividad = \Carbon\Carbon::parse($actividad->fecha_actividad)->format('Y-m-d\TH:i');
         $this->descripcion = $actividad->descripcion;
         $this->contenido = $actividad->contenido;
+        $this->firmante_user_id = $actividad->firmante_user_id ?: $this->firmante_user_id;
         $this->editModeActividad = true;
         
         $this->dispatchBrowserEvent('set-actividad-editor-content', ['content' => $this->contenido]);
@@ -1589,8 +1615,28 @@ public function editParticipanteEnJuicio(){
         }
    }
 
-   public function resetActividadInputs(){
-    $this->reset(['tipo_actividad_id', 'descripcion', 'contenido', 'nuevo_estado_id', 'archivo', 'tiene_plantilla_disponible', 'plantillas_disponibles', 'plantilla_seleccionada_id', 'editModeActividad', 'selected_actividad_id']);
+    private function resolverFirmanteActividad($juicio): ?\App\Models\User
+    {
+        if (!$juicio) return null;
+
+        $candidatos = $juicio->abogados->filter(function ($abogado) {
+            $rol = strtolower(trim($abogado->pivot->rol_en_juicio ?? ''));
+
+            return ($abogado->profile ?? '') === 'Abogado'
+                && str_contains($rol, 'patrocinador')
+                && !empty($abogado->matricula_profesional);
+        });
+
+        $idPreferido = $this->firmante_user_id ?: $juicio->abogado_representante_id;
+
+        return $candidatos->firstWhere('id', $idPreferido)
+            ?: $candidatos->firstWhere('id', $juicio->abogado_representante_id)
+            ?: $candidatos->firstWhere('id', auth()->id())
+            ?: ($candidatos->count() === 1 ? $candidatos->first() : null);
+    }
+
+    public function resetActividadInputs(){
+    $this->reset(['tipo_actividad_id', 'descripcion', 'contenido', 'nuevo_estado_id', 'firmante_user_id', 'archivo', 'tiene_plantilla_disponible', 'plantillas_disponibles', 'plantilla_seleccionada_id', 'editModeActividad', 'selected_actividad_id']);
     $this->dispatchBrowserEvent('set-actividad-editor-content', ['content' => '']);
    }
    
@@ -2319,7 +2365,7 @@ public function descargarPdf(Audiencia $audiencia)
 }
 
 
-    private function asignarAbogadoAlJuicio(\App\Models\User $abogado): bool
+    private function asignarAbogadoAlJuicio(\App\Models\User $abogado, string $rol = 'Abogado Patrocinador'): bool
     {
         $juicio = $this->cargarJuicioMaestro();
         if (!$juicio) {
@@ -2332,7 +2378,12 @@ public function descargarPdf(Audiencia $audiencia)
             return false;
         }
 
-        $juicio->abogados()->attach($abogado->id, ['rol_en_juicio' => 'Abogado Patrocinador']);
+        $juicio->abogados()->attach($abogado->id, ['rol_en_juicio' => $rol]);
+
+        if (str_contains(strtolower($rol), 'patrocinador') && !$juicio->abogado_representante_id) {
+            $juicio->abogado_representante_id = $abogado->id;
+            $juicio->saveQuietly();
+        }
 
         \App\Services\Notificador::enviar(
             \App\Services\Notificador::sinActor([$abogado->id]),
@@ -2390,7 +2441,7 @@ public function descargarPdf(Audiencia $audiencia)
         if (!$this->usuarioPuedeGestionarPatrocinador()) return;
 
         $this->resetValidation();
-        $this->reset(['qa_name', 'qa_ci', 'qa_phone', 'qa_email', 'qa_password', 'qa_password_confirmation']);
+        $this->reset(['qa_name', 'qa_ci', 'qa_matricula', 'qa_phone', 'qa_email', 'qa_password', 'qa_password_confirmation']);
         $this->showQuickAbogado = true;
     }
 
@@ -2411,6 +2462,7 @@ public function descargarPdf(Audiencia $audiencia)
         $this->validate([
             'qa_name' => 'required|min:3|max:50|unique:users,name',
             'qa_ci' => 'required|min:10|max:13|unique:users,ci',
+            'qa_matricula' => 'required|string|max:30|unique:users,matricula_profesional',
             'qa_phone' => 'required|string|max:20',
             'qa_email' => 'required|email|max:255|unique:users,email',
             'qa_password' => 'required|string|min:8|confirmed',
@@ -2420,6 +2472,8 @@ public function descargarPdf(Audiencia $audiencia)
             'qa_name.unique' => 'Ya existe un usuario con ese nombre.',
             'qa_ci.required' => 'Ingrese la cédula o RUC.',
             'qa_ci.unique' => 'La cédula o RUC ya está registrada.',
+            'qa_matricula.required' => 'Ingrese la matrícula profesional.',
+            'qa_matricula.unique' => 'La matrícula profesional ya está registrada.',
             'qa_phone.required' => 'Ingrese el teléfono.',
             'qa_email.required' => 'Ingrese el correo.',
             'qa_email.email' => 'Ingrese un correo válido.',
@@ -2433,6 +2487,7 @@ public function descargarPdf(Audiencia $audiencia)
             $abogado = \App\Models\User::create([
                 'name' => $this->qa_name,
                 'ci' => $this->qa_ci,
+                'matricula_profesional' => $this->qa_matricula,
                 'phone' => $this->qa_phone,
                 'email' => $this->qa_email,
                 'profile' => 'Abogado',
@@ -2446,7 +2501,7 @@ public function descargarPdf(Audiencia $audiencia)
             }
 
             $this->showQuickAbogado = false;
-            $this->reset(['qa_name', 'qa_ci', 'qa_phone', 'qa_email', 'qa_password', 'qa_password_confirmation']);
+            $this->reset(['qa_name', 'qa_ci', 'qa_matricula', 'qa_phone', 'qa_email', 'qa_password', 'qa_password_confirmation']);
             $this->noty('Abogado creado y asignado al juicio.', 'noty', false);
         } catch (\Throwable $e) {
             \Log::error('[QUICK_ABOGADO] ' . $e->getMessage());
@@ -2501,7 +2556,11 @@ public function descargarPdf(Audiencia $audiencia)
             return;
         }
 
-        if (!$this->asignarAbogadoAlJuicio($abogado)) return;
+        $rol = in_array($this->abogado_rol_juicio, ['Abogado Patrocinador', 'Abogado Tramitador'], true)
+            ? $this->abogado_rol_juicio
+            : 'Abogado Patrocinador';
+
+        if (!$this->asignarAbogadoAlJuicio($abogado, $rol)) return;
 
         $this->noty('Abogado asignado con éxito.', 'noty', false);
         $this->reset(['abogado_id', 'searchAbogado', 'abogados_list']);
@@ -2530,6 +2589,11 @@ public function descargarPdf(Audiencia $audiencia)
             return;
         }
         $juicio->abogados()->detach($userId);
+
+        if ((int) $juicio->abogado_representante_id === (int) $userId) {
+            $juicio->abogado_representante_id = null;
+            $juicio->saveQuietly();
+        }
         
         \App\Models\JuicioHistorialEstado::create([
             'juicio_id'          => $this->selected_id,
@@ -2542,7 +2606,39 @@ public function descargarPdf(Audiencia $audiencia)
         ]);
 
         $this->noty('Abogado removido del juicio.', 'noty', false);
-        if ($this->juicio) $this->juicio->load('abogados');
+        if ($this->juicio) $this->juicio->load('abogados', 'abogadoRepresentante');
+    }
+
+    public function marcarRepresentante($userId)
+    {
+        if (!$this->selected_id || $this->selected_id <= 0) return;
+        if (!$this->usuarioPuedeGestionarPatrocinador()) return;
+
+        $juicio = $this->cargarJuicioMaestro();
+        if (!$juicio) return;
+
+        $abogado = $juicio->abogados->first(function ($a) use ($userId) {
+            $rol = strtolower(trim($a->pivot->rol_en_juicio ?? ''));
+
+            return (int) $a->id === (int) $userId
+                && ($a->profile ?? '') === 'Abogado'
+                && str_contains($rol, 'patrocinador');
+        });
+
+        if (!$abogado) {
+            $this->noty('Solo un abogado patrocinador puede ser representante del juicio.', 'noty', false, 'error');
+            return;
+        }
+
+        if (!$abogado->matricula_profesional) {
+            $this->noty('Registre la matrícula profesional del abogado antes de designarlo representante.', 'noty', false, 'error');
+            return;
+        }
+
+        $juicio->abogado_representante_id = $abogado->id;
+        $juicio->saveQuietly();
+        $this->juicio = $this->cargarJuicioMaestro($juicio->id, true);
+        $this->noty('Representante del juicio actualizado.', 'noty', false);
     }
 
 

@@ -8,7 +8,32 @@
 
     @if($puedeTramitar ?? false)
     <div class="grid grid-cols-12 gap-6 items-end">
-        
+        @php
+            $firmantes = isset($juicio) && $juicio
+                ? $juicio->abogados->filter(function ($abogado) {
+                    $rol = strtolower(trim($abogado->pivot->rol_en_juicio ?? ''));
+                    return ($abogado->profile ?? '') === 'Abogado'
+                        && str_contains($rol, 'patrocinador')
+                        && !empty($abogado->matricula_profesional);
+                })
+                : collect();
+        @endphp
+
+        <div class="col-span-12 md:col-span-4">
+            <label class="form-label text-base">Firmante del escrito</label>
+            <select wire:model.defer="firmante_user_id" class="form-select h-12 text-lg">
+                <option value="">Seleccione representante...</option>
+                @foreach($firmantes as $firmante)
+                    <option value="{{ $firmante->id }}">
+                        {{ $firmante->name }} — Mat. {{ $firmante->matricula_profesional }}
+                    </option>
+                @endforeach
+            </select>
+            @if($firmantes->isEmpty())
+                <small class="text-theme-6 block mt-1">Asigne un abogado patrocinador con matrícula en la pestaña Abogados.</small>
+            @endif
+        </div>
+
         {{-- TIPO ACTIVIDAD (Vinculado a Plantillas) --}}
         <div class="col-span-12 md:col-span-4 flex items-end gap-2">
             <div class="flex-1">
@@ -148,7 +173,17 @@
                                 <span class="text-orange-600 bg-orange-100 px-2 py-1 rounded text-xs font-bold uppercase">Externo</span>
                             @endif
                         </td>
-                        <td class="text-slate-500">{{ $act->descripcion }}</td>
+                        <td class="text-slate-500">
+                            {{ $act->descripcion }}
+                            @if($act->firmante_nombre)
+                                <div class="text-xs text-slate-400 mt-1">
+                                    Firmante: {{ $act->firmante_nombre }}
+                                    @if($act->firmante_matricula)
+                                        · Mat. {{ $act->firmante_matricula }}
+                                    @endif
+                                </div>
+                            @endif
+                        </td>
                         <td class="text-slate-500">{{ \Carbon\Carbon::parse($act->updated_at)->format('d/m/Y H:i') }}</td>
                         <td class="py-3 align-middle" style="min-width: 310px;">
                             <div class="flex justify-center items-center gap-2 flex-wrap">

@@ -21,6 +21,8 @@ class Actividad extends Model
         'descripcion',
         'contenido',
         'archivo', 'estado_firma', 'firma_origen', 'firma_titular',
+        'firmante_user_id', 'firmante_nombre', 'firmante_ci',
+        'firmante_matricula', 'firmante_cargo',
         'firmado_por_user_id', 'firmado_en',
         'pdf_original_path', 'pdf_firmado_path', 'firma_hash', 'firma_metadatos'
         
@@ -87,6 +89,10 @@ class Actividad extends Model
 
    public function estadoProcesal(){
         return $this->belongsTo(EstadoProcesal::class, 'estado_procesal_id');
+   }
+
+   public function firmante(){
+        return $this->belongsTo(User::class, 'firmante_user_id');
    }
 
    public function firmadoPor(){

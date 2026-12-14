@@ -14,6 +14,11 @@ body { font-family: 'DejaVu Sans', sans-serif; font-size: 10.5pt; line-height: 1
 .meta td { padding: 4px 8px; vertical-align: top; }
 .meta .label { font-weight: bold; width: 180px; color: #333; }
 .contenido { min-height: 200px; }
+.firma { margin-top: 45px; page-break-inside: avoid; }
+.firma .linea { width: 280px; border-top: 1px solid #333; margin-bottom: 7px; }
+.firma .nombre { font-weight: bold; font-size: 10.5pt; }
+.firma .detalle { font-size: 9.5pt; color: #333; }
+.firma .certificado { margin-top: 8px; font-size: 8pt; color: #555; }
 .footer { position: fixed; bottom: 0; left: 0; right: 0; font-size: 7pt; color: #666; text-align: center; }
 </style>
 </head>
@@ -29,6 +34,11 @@ body { font-family: 'DejaVu Sans', sans-serif; font-size: 10.5pt; line-height: 1
     }
 
     $nombreDespacho = $empresa->nombreComercial ?? $empresa->razonSocial ?? null;
+    $firmanteNombre = $actividad->firmante_nombre ?: ($actividad->user->name ?? null);
+    $firmanteCi = $actividad->firmante_ci ?: ($actividad->user->ci ?? null);
+    $firmanteMatricula = $actividad->firmante_matricula
+        ?: ($actividad->user->matricula_profesional ?? null);
+    $firmanteCargo = $actividad->firmante_cargo ?: 'Abogado Patrocinador / Representante';
 @endphp
 <div class="header">
     @if($logoData)
@@ -44,7 +54,8 @@ body { font-family: 'DejaVu Sans', sans-serif; font-size: 10.5pt; line-height: 1
 <tr><td class="label">Materia:</td><td>{{ $actividad->juicio->asunto->procedimiento->materia->nombre ?? '—' }}</td></tr>
 <tr><td class="label">Juzgado:</td><td>{{ $actividad->juicio->unidadJudicial->nombre ?? '—' }}</td></tr>
 <tr><td class="label">Fecha/Hora:</td><td>{{ \Carbon\Carbon::parse($actividad->fecha_actividad)->format('d/m/Y H:i') }}</td></tr>
-<tr><td class="label">Abogado:</td><td>{{ $actividad->user->name ?? '—' }} (CI: {{ $actividad->user->ci ?? '—' }})</td></tr>
+<tr><td class="label">Firmante legal:</td><td>{{ $firmanteNombre ?? '—' }} (CI: {{ $firmanteCi ?? '—' }})</td></tr>
+<tr><td class="label">Matrícula:</td><td>{{ $firmanteMatricula ?: 'No registrada' }}</td></tr>
 <tr><td class="label">Actores:</td><td>{{ $actividad->juicio->actores->pluck('businame')->implode(', ') ?: '—' }}</td></tr>
 <tr><td class="label">Demandados:</td><td>{{ $actividad->juicio->demandados->pluck('businame')->implode(', ') ?: '—' }}</td></tr>
 </table>
@@ -52,6 +63,20 @@ body { font-family: 'DejaVu Sans', sans-serif; font-size: 10.5pt; line-height: 1
 <div class="contenido">
 {!! $actividad->contenido !!}
 </div>
+
+<div class="firma">
+    <div class="linea"></div>
+    <div class="nombre">Ab. {{ $firmanteNombre ?? '—' }}</div>
+    <div class="detalle">Matrícula profesional: {{ $firmanteMatricula ?: 'No registrada' }}</div>
+    <div class="detalle">{{ $firmanteCargo }}</div>
+    @if($actividad->estado_firma === 'firmada')
+        <div class="certificado">
+            Firmado electrónicamente con certificado {{ $actividad->firma_origen === 'despacho' ? 'del despacho' : 'personal' }}.
+            Titular del certificado: {{ $actividad->firma_titular ?: '—' }}
+        </div>
+    @endif
+</div>
+
 <div class="footer">
 Elaborado por: {{ $actividad->user->name ?? '—' }} CI: {{ $actividad->user->ci ?? '—' }} | Fecha de elaboración: {{ now()->format('d/m/Y H:i') }}
 </div>
