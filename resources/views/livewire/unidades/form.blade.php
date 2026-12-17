@@ -23,7 +23,7 @@
                             <div class="col-end-2 bg-amber-500">
                                 <label class="form-label">Cantón</label>
                                 <select wire:model.defer='canton_id' class="form-select form-select-lg sm:mr-2">
-                                   <option selected="elegir">Elegir</option>
+                                   <option value="">Elegir</option>
                                    @foreach ($cantones as $canton )
                                    <option value="{{ $canton->id }}">{{ $canton->nombre }}</option>
                                     @endforeach
@@ -35,12 +35,33 @@
                             </div>
                         </div>
 
+                        <div>
+                            <label class="form-label">Tipo de dependencia</label>
+                            <select wire:model.defer='tipo' class="form-select form-select-lg">
+                                @foreach(($tipos ?? []) as $tipoKey => $tipoLabel)
+                                    <option value="{{ $tipoKey }}">{{ $tipoLabel }}</option>
+                                @endforeach
+                            </select>
+                            @error('tipo') <x-alert msg="{{ $message }}" /> @enderror
+                        </div>
+
+                        <div>
+                            <label class="form-label">Estado</label>
+                            <select wire:model.defer='activo' class="form-select form-select-lg">
+                                <option value="1">Activa</option>
+                                <option value="0">Inactiva</option>
+                            </select>
+                        </div>
+
 
                     </div>
                 </div>
 
                 <div class="mt-4">
-                    <label class="form-label font-bold">Materias que tramita esta unidad</label>
+                    <label class="form-label font-bold">Materias que tramita esta dependencia judicial</label>
+                    @if($tipo === 'FISCALIA')
+                    <div class="alert alert-info text-sm">Las fiscalías se asocian a la materia mediante el tipo de acción penal; no requieren marcar materias aquí.</div>
+                    @else
                     <div class="border border-gray-200 rounded-md bg-white shadow-sm p-4 overflow-y-auto" style="max-height: 280px;">
                         @forelse($materias as $materia)
                             <label class="flex items-center gap-2 text-sm py-1.5 cursor-pointer">
@@ -55,9 +76,10 @@
                         @endforelse
                     </div>
                     <small class="text-xs text-gray-500 block mt-1">
-                        Solo estas materias estarán disponibles al seleccionar esta unidad en la carátula.
+                        Solo estas materias estarán disponibles al seleccionar esta dependencia en la carátula.
                     </small>
                     @error('materias_seleccionadas') <span class="text-theme-6 mt-1 block">{{ $message }}</span> @enderror
+                    @endif
                 </div>
 
                 <div class="mt-5">

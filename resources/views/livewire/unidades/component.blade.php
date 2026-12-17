@@ -37,7 +37,10 @@
 
                                         <td class="dark:border-dark-5">
                                             <h6 class="mb-1 font-medium">{{ $unidad->nombre }}</h6>
-                                            {{-- <small class="font-normal">{{ $unidad->unidades->count() }} unidades en este edificio</small> --}}
+                                            <span class="badge badge-success">{{ $unidad->tipo_label }}</span>
+                                            @if(!$unidad->activo ?? false)
+                                            <span class="badge badge-danger">Inactiva</span>
+                                            @endif
                                         </td>
 
                                         <td class="dark:border-dark-5">
@@ -47,7 +50,7 @@
 
                                         <td class="dark:border-dark-5 text-center">
                                             <div class="d-flex justify-content-center">
-                                                @if ($unidad->juicios->count() < 1)
+                                                @if (($unidad->juicios_count ?? 0) < 1 && ($unidad->instancias_count ?? 0) < 1)
                                                     <button type="button" class="btn btn-danger text-white border-0"
                                                     onclick="destroy('unidades','Destroy', {{ $unidad->id }})"
                                                     type="button">

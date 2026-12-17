@@ -106,6 +106,10 @@ use WithPagination;
             ]
         );
 
+        if (str_contains(mb_strtolower((string) $materia->nombre), 'penal')) {
+            app(\App\Services\CatalogoPenalService::class)->asegurarParaMateria($materia);
+        }
+
         $this->noty($this->selected_id < 1 ? 'Materia Registrada' : 'Materia Actualizada', 'noty', false, 'close-modal');
         $this->resetUI();
     }

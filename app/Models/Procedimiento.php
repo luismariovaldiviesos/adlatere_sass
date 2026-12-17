@@ -10,44 +10,45 @@ class Procedimiento extends Model
 {
     use HasFactory;
 
-    
-     protected $fillable = ['nombre','materia_id'];
+    protected $fillable = ['nombre', 'materia_id', 'tipo_accion_id'];
 
-    public static function rules($id, $materia_id)
+    public static function rules($id, $materia_id, $tipoAccionId = null)
     {
-        if ($id <= 0) {
-            return [
-               'materia_id' => 'required',
-               'nombre'=> [
-                'required',
-                Rule::unique('procedimientos')->where(function ($query) use ($materia_id) {
-                    return $query->where('materia_id', $materia_id);
-                }),
-               ],
-            ];
-        } else {
-            return [
-                'materia_id' => 'required',
-                'nombre'=> [
-                    'required',
-                    Rule::unique('procedimientos')->where(function ($query) use ($materia_id) {
-                        return $query->where('materia_id', $materia_id);
-                    })->ignore($id),
-                ],
-            ];
+        $unique = Rule::unique('procedimientos')
+            ->where(fn ($query) => $query->where('materia_id', $materia_id))
+            ->where(fn ($query) => $tipoAccionId
+                ? $query->where('tipo_accion_id', $tipoAccionId)
+                : $query->whereNull('tipo_accion_id'));
+
+        if ($id > 0) {
+            $unique->ignore($id);
         }
+
+        return [
+            'materia_id' => 'required|exists:materias,id',
+            'tipo_accion_id' => [
+                'nullable',
+                Rule::exists('tipos_accion', 'id')->where('materia_id', $materia_id),
+            ],
+            'nombre' => ['required', 'string', 'max:255', $unique],
+        ];
     }
 
-     public static $messages = [
+    public static $messages = [
         'nombre.required' => 'Nombre procedimiento requerido',
-        'nombre.unique' => ' Procedimiento ya existe en sistema',
+        'nombre.unique' => 'Procedimiento ya existe en sistema',
         'materia_id.required' => 'Materia requerida',
+        'tipo_accion_id.exists' => 'El tipo de acción no pertenece a la materia seleccionada.',
     ];
-
 
     public function materia()
     {
         return $this->belongsTo(Materia::class);
+    }
+
+    public function tipoAccion()
+    {
+        return $this->belongsTo(TipoAccion::class, 'tipo_accion_id');
     }
 
     public function asuntos()

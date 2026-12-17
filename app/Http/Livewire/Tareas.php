@@ -126,9 +126,12 @@ class Tareas extends Component
         $this->showJuicioDropdown = true;
         if (strlen($value) > 0) {
             $this->juicios = Juicio::with('asunto:id,nombre')
-                ->where('cod_satje', 'like', "%{$value}%")
-                ->orWhereHas('asunto', function ($q) use ($value) {
-                    $q->where('nombre', 'like', "%{$value}%");
+                ->where(function ($q) use ($value) {
+                    $q->where('cod_satje', 'like', "%{$value}%")
+                        ->orWhere('numero_expediente_fiscal', 'like', "%{$value}%")
+                        ->orWhereHas('asunto', function ($qa) use ($value) {
+                            $qa->where('nombre', 'like', "%{$value}%");
+                        });
                 })
                 ->orderBy('id', 'desc')->limit(5)->get();
         } else {
@@ -281,11 +284,18 @@ class Tareas extends Component
             }
         }
 
+        $juicioInstanciaId = null;
+        if ($this->tipo === 'juicio' && $this->juicio_id) {
+            $juicioTarea = Juicio::with('instanciaActual')->find($this->juicio_id);
+            $juicioInstanciaId = optional($juicioTarea?->instanciaActual)->id;
+        }
+
         $datos = [
             'titulo' => $this->titulo,
             'descripcion' => $this->descripcion,
             'tipo' => $this->tipo,
             'juicio_id' => $this->tipo === 'juicio' ? $this->juicio_id : null,
+            'juicio_instancia_id' => $juicioInstanciaId,
             'asignado_a' => $this->asignado_a,
             'creado_por' => $this->selected_id ? Tarea::find($this->selected_id)->creado_por : auth()->id(),
             'fecha_limite' => $this->fecha_limite ?: null,
@@ -336,7 +346,7 @@ class Tareas extends Component
         $this->adjuntos = $t->adjuntos()->orderBy('id', 'desc')->get()->toArray();
         $this->tipo = $t->tipo;
         $this->juicio_id = $t->juicio_id;
-        $this->juicio_nombre = $t->juicio->cod_satje ?? '';
+        $this->juicio_nombre = $t->juicio->cod_satje ?? $t->juicio->numero_expediente_fiscal ?? '';
         $this->searchJuicio = $this->juicio_nombre;
         $this->asignado_a = $t->asignado_a;
         $this->fecha_limite = $t->fecha_limite ? $t->fecha_limite->format('Y-m-d') : null;
@@ -553,8 +563,11 @@ class Tareas extends Component
         DB::beginTransaction();
         try {
             $tipo = TipoActividad::find($this->conv_tipo_actividad_id);
+            $t->loadMissing('juicio.instanciaActual');
+            $instanciaId = optional($t->juicio?->instanciaActual)->id ?: $t->juicio_instancia_id;
             $act = Actividad::create([
                 'juicio_id' => $t->juicio_id,
+                'juicio_instancia_id' => $instanciaId,
                 'tipo_actividad_id' => $tipo->id,
                 'estado_procesal_id' => $t->juicio->estado_procesal_id ?? null,
                 'user_id' => auth()->id(),
@@ -574,6 +587,7 @@ class Tareas extends Component
 
             \App\Models\JuicioHistorialEstado::create([
                 'juicio_id' => $t->juicio_id,
+                'juicio_instancia_id' => $instanciaId,
                 'user_id' => auth()->id(),
                 'estado_procesal_id' => $t->juicio->estado_procesal_id ?? null,
                 'tipo_movimiento' => 'tarea_convertida',

@@ -33,9 +33,9 @@
             @if($showJuicioDropdown && count($juicios) > 0)
             <div class="absolute z-50 bg-white border rounded shadow w-full mt-1 max-h-48 overflow-y-auto">
                 @foreach($juicios as $j)
-                <div wire:click="selectJuicio({{ $j->id }}, '{{ addslashes($j->cod_satje) }}')"
+                <div wire:click="selectJuicio({{ $j->id }}, '{{ addslashes($j->cod_satje ?: ($j->numero_expediente_fiscal ?: ('#' . $j->id))) }}')"
                     class="px-3 py-2 hover:bg-gray-100 cursor-pointer">
-                    <strong>{{ $j->cod_satje }}</strong>
+                    <strong>{{ $j->cod_satje ?: ($j->numero_expediente_fiscal ?: '#' . $j->id) }}</strong>
                     <small class="text-gray-500">({{ $j->asunto->nombre ?? '' }})</small>
                 </div>
                 @endforeach

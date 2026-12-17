@@ -28,7 +28,7 @@
                         <table class="table">
                             <thead>
                                 <tr class="text-theme-1">
-                                    <th class="border-b-2 dark:border-dark-5 whitespace-nowrap" >SATJE</th>
+                                    <th class="border-b-2 dark:border-dark-5 whitespace-nowrap" >PROCESO / EXPEDIENTE</th>
                                     <th class="border-b-2 dark:border-dark-5 whitespace-nowrap" >MATERIA</th>
                                     <th class="border-b-2 dark:border-dark-5 whitespace-nowrap" >PROCEDIMIENTO</th>
                                     <th class="border-b-2 dark:border-dark-5 whitespace-nowrap" >ASUNTO</th>
@@ -47,7 +47,13 @@
                                         </td> --}}
 
                                         <td class="dark:border-dark-5">
-                                            <h6 class="mb-1 font-medium">{{ $juicio->cod_satje }}</h6>
+                                            <h6 class="mb-1 font-medium">
+                                                {{ $juicio->cod_satje ?: ($juicio->numero_expediente_fiscal ? 'NDD ' . $juicio->numero_expediente_fiscal : 'Sin número') }}
+                                            </h6>
+                                            @if($juicio->instanciaActual)
+                                                <small class="text-slate-500 block">{{ $juicio->instanciaActual->tipoInstancia->nombre ?? 'Instancia' }}</small>
+                                                <small class="text-slate-400 block">{{ $juicio->instanciaActual->dependencia->nombre ?? 'Sin dependencia' }}</small>
+                                            @endif
                                         </td>
                                          <td class="dark:border-dark-5">
                                             <h6 class="mb-1 font-medium">{{ $juicio->asunto->procedimiento->materia->nombre ?? '—' }}</h6>

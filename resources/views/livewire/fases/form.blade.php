@@ -38,6 +38,42 @@
                             @enderror
                         </div>
 
+                        <div>
+                            <label class="form-label">Tipo de acción (opcional)</label>
+                            <select wire:model.defer='tipo_accion_id' class="form-select form-select-lg">
+                                <option value="">Todas / no aplica</option>
+                                @foreach(($tipos_accion ?? []) as $tipoAccion)
+                                    @if(!$materia_id || (int) $tipoAccion->materia_id === (int) $materia_id)
+                                    <option value="{{ $tipoAccion->id }}">{{ $tipoAccion->nombre }}</option>
+                                    @endif
+                                @endforeach
+                            </select>
+                            @error('tipo_accion_id') <x-alert msg="{{ $message }}" /> @enderror
+                        </div>
+
+                        <div>
+                            <label class="form-label">Tipo de instancia (opcional)</label>
+                            <select wire:model.defer='tipo_instancia_id' class="form-select form-select-lg">
+                                <option value="">Cualquiera / no aplica</option>
+                                @foreach(($tipos_instancia ?? []) as $tipoInstancia)
+                                    <option value="{{ $tipoInstancia->id }}">{{ $tipoInstancia->nombre }}</option>
+                                @endforeach
+                            </select>
+                            @error('tipo_instancia_id') <x-alert msg="{{ $message }}" /> @enderror
+                        </div>
+
+                        <div>
+                            <label class="form-label">Institución activa</label>
+                            <input wire:model.defer='institucion_activa' type="text" class="form-control form-control-lg" placeholder="Ej: Fiscalía, Unidad Judicial Penal...">
+                            @error('institucion_activa') <x-alert msg="{{ $message }}" /> @enderror
+                        </div>
+
+                        <div>
+                            <label class="form-label">Orden</label>
+                            <input wire:model.defer='orden' type="number" min="0" class="form-control form-control-lg">
+                            @error('orden') <x-alert msg="{{ $message }}" /> @enderror
+                        </div>
+
                         {{-- <div class="grid grid-cols-6">
                             <div class="col-end-2 bg-amber-500">
                                 <label class="form-label">Procedimiento</label>

@@ -48,4 +48,9 @@ class EstadoProcesal extends Model
     {
         return $this->hasMany(Juicio::class);
     }
+
+    public function instancias()
+    {
+        return $this->hasMany(JuicioInstancia::class, 'estado_procesal_id');
+    }
 }

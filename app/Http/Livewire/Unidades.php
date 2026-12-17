@@ -10,37 +10,38 @@ use Livewire\WithPagination;
 
 class Unidades extends Component
 {
-
     use WithPagination;
 
     public $nombre = '', $canton_id, $canton, $selected_id = 0, $unidad = "";
+    public $tipo = 'UNIDAD_JUDICIAL';
+    public $activo = true;
     public $materias_seleccionadas = [];
-    public $action = 'Listado', $componentName = 'Listado de Unidades Judicial', $search, $form = false;
+    public $action = 'Listado', $componentName = 'Listado de Dependencias', $search, $form = false;
     private $pagination = 20;
     protected $paginationTheme = 'tailwind';
 
     public function render()
     {
-        $query = Unidad::join('cantones as c', 'c.id', 'unidads.canton_id')
-            ->select('unidads.*', 'c.nombre as canton')
-            // Validamos si tiene procesos vinculados para el botón eliminar
-            ->withCount('juicios') ;
-           // ->orderBy('unidads.nombre', 'asc');
+        $query = Unidad::join('cantones as c', 'c.id', 'dependencias.canton_id')
+            ->select('dependencias.*', 'c.nombre as canton')
+            ->withCount(['juicios', 'instancias']);
 
         if (strlen((string) $this->search) > 0) {
             $searchTerm = strtolower(trim($this->search));
             $query->where(function ($q) use ($searchTerm) {
-                $q->whereRaw('LOWER(unidads.nombre) LIKE ?', ["%{$searchTerm}%"])
-                ->orWhereRaw('LOWER(c.nombre) LIKE ?', ["%{$searchTerm}%"]);
+                $q->whereRaw('LOWER(dependencias.nombre) LIKE ?', ["%{$searchTerm}%"])
+                ->orWhereRaw('LOWER(c.nombre) LIKE ?', ["%{$searchTerm}%"])
+                ->orWhereRaw('LOWER(dependencias.tipo) LIKE ?', ["%{$searchTerm}%"]);
             });
         }
 
-        $info = $query->paginate($this->pagination);
+        $info = $query->orderBy('dependencias.tipo')->orderBy('dependencias.nombre')->paginate($this->pagination);
 
         return view('livewire.unidades.component', [
             'unidades' => $info,
             'cantones' => Canton::orderBy('nombre', 'asc')->get(),
             'materias' => Materia::orderBy('nombre', 'asc')->get(),
+            'tipos' => Unidad::TIPOS,
         ])->layout('layouts.theme.app');
     }
 
@@ -51,11 +52,10 @@ class Unidades extends Component
 
     public function updatedForm()
     {
-        if($this->selected_id > 0)
-            $this->action ='Editar';
+        if ($this->selected_id > 0)
+            $this->action = 'Editar';
         else
-            $this->action ='Agregar';
-
+            $this->action = 'Agregar';
     }
 
     public function noty($msg, $eventName = 'noty', $reset = true, $action = '')
@@ -64,7 +64,7 @@ class Unidades extends Component
         if ($reset) $this->resetUI();
     }
 
-     public function addNew()
+    public function addNew()
     {
         $this->resetUI();
         $this->form = true;
@@ -79,25 +79,26 @@ class Unidades extends Component
 
     public function resetUI()
     {
-        // limpiar mensajes rojos de validación
         $this->resetValidation();
-        // regresar a la página inicial del componente
         $this->resetPage();
-        // regresar propiedades a su valor por defecto
-        $this->reset('nombre', 'canton_id', 'selected_id', 'search', 'action', 'componentName', 'form', 'unidad', 'materias_seleccionadas');
+        $this->reset('nombre', 'canton_id', 'tipo', 'activo', 'selected_id', 'search', 'action', 'componentName', 'form', 'unidad', 'materias_seleccionadas');
+        $this->tipo = 'UNIDAD_JUDICIAL';
+        $this->activo = true;
     }
 
     public function Edit(Unidad $unidad)
     {
         $this->selected_id = $unidad->id;
         $this->nombre = $unidad->nombre;
-        $this->canton_id =  $unidad->canton_id;
+        $this->canton_id = $unidad->canton_id;
+        $this->tipo = $unidad->tipo ?: 'UNIDAD_JUDICIAL';
+        $this->activo = (bool) ($unidad->activo ?? true);
         $unidad->loadMissing('materias');
         $this->materias_seleccionadas = $unidad->materias->pluck('id')->toArray();
         $this->action = 'Editar';
         $this->form = true;
-
     }
+
     public function Store()
     {
         $this->validate(Unidad::rules($this->selected_id, $this->canton_id), Unidad::$messages);
@@ -106,29 +107,36 @@ class Unidades extends Component
             ['id' => $this->selected_id],
             [
                 'nombre' => $this->nombre,
-                'canton_id' => $this->canton_id
+                'tipo' => $this->tipo,
+                'nivel' => Unidad::nivelParaTipo($this->tipo),
+                'canton_id' => $this->canton_id,
+                'activo' => (bool) $this->activo,
             ]
         );
 
-        $unidad->materias()->sync($this->materias_seleccionadas);
+        if ($this->tipo === 'FISCALIA') {
+            $unidad->materias()->detach();
+        } else {
+            $unidad->materias()->sync($this->materias_seleccionadas);
+        }
 
-        $this->noty($this->selected_id < 1 ? 'Unidad Registrada' : 'UNidad Actualizada', 'noty', false, 'close-modal');
+        $this->noty($this->selected_id < 1 ? 'Dependencia registrada' : 'Dependencia actualizada', 'noty', false, 'close-modal');
         $this->resetUI();
     }
 
     public function Destroy(Unidad $unidad)
     {
         $enJuicios = \App\Models\Juicio::where('unidad_id', $unidad->id)->exists();
+        $enInstancias = \App\Models\JuicioInstancia::where('dependencia_id', $unidad->id)->exists();
+        $enFuncionarios = $unidad->funcionarios()->exists();
 
-        if ($enJuicios) {
-            $this->noty('No se puede eliminar la unidad porque está siendo usada por juicios.', 'noty', false, 'error');
+        if ($enJuicios || $enInstancias || $enFuncionarios) {
+            $this->noty('No se puede eliminar la dependencia porque está asignada a causas, instancias o funcionarios.', 'noty', false, 'error');
             return;
         }
 
         $unidad->materias()->detach();
-
         $unidad->delete();
-        $this->noty('Se eliminó la unidad');
+        $this->noty('Dependencia eliminada');
     }
-
 }

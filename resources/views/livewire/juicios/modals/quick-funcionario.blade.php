@@ -6,9 +6,9 @@
          style="width: 94%; max-width: 760px; max-height: 92vh; overflow-y: auto;">
         <div class="flex justify-between items-center px-6 py-4 border-b bg-slate-50 rounded-t-xl">
             <div>
-                <h2 class="text-xl font-bold text-slate-800"><i class="fas fa-gavel mr-2 text-blue-700"></i> Nuevo funcionario judicial</h2>
+                <h2 class="text-xl font-bold text-slate-800"><i class="fas fa-gavel mr-2 text-blue-700"></i> Nuevo funcionario / fiscal</h2>
                 <p class="text-xs text-slate-500 mt-1">
-                    Unidad actual: <strong>{{ $qf_unidad_nombre ?: 'Sin unidad seleccionada' }}</strong>
+                    Dependencia actual: <strong>{{ $qf_unidad_nombre ?: 'Sin dependencia seleccionada' }}</strong>
                 </p>
             </div>
             <button type="button" wire:click="closeQuickFuncionario" class="text-slate-500 hover:text-red-600 text-3xl leading-none">&times;</button>
@@ -26,6 +26,7 @@
                 <select wire:model="qf_cargo" id="qf_cargo" class="form-select">
                     <option value="">Seleccione...</option>
                     <option value="Juez">Juez</option>
+                    <option value="Fiscal">Fiscal</option>
                     <option value="Secretario">Secretario</option>
                     <option value="Ayudante">Ayudante</option>
                     <option value="Citador">Citador</option>
@@ -51,6 +52,7 @@
                 <select wire:model.defer="qf_rol_en_juicio" class="form-select">
                     <option value="">Seleccione...</option>
                     <option value="Juez Ponente">Juez Ponente</option>
+                    <option value="Fiscal">Fiscal</option>
                     <option value="Secretario">Secretario</option>
                     <option value="Fiscal de Turno">Fiscal de Turno</option>
                     <option value="Ayudante Judicial">Ayudante Judicial</option>
@@ -61,7 +63,7 @@
 
             <div class="col-span-12">
                 <p class="text-xs text-slate-500">
-                    Se registrará en el catálogo de funcionarios y se asignará a la unidad judicial del juicio.
+                    Se registrará en el catálogo de funcionarios y se asignará a la dependencia de la instancia actual.
                 </p>
             </div>
         </div>

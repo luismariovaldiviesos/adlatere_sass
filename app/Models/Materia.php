@@ -35,6 +35,11 @@ class Materia extends Model
         return $this->hasMany(Procedimiento::class);
     }
 
+    public function tiposAccion()
+    {
+        return $this->hasMany(TipoAccion::class);
+    }
+
     public function unidades()
     {
         return $this->belongsToMany(Unidad::class, 'materia_unidad')->withTimestamps();

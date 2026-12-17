@@ -11,6 +11,7 @@ class Documento extends Model
 
     protected $fillable = [
         'juicio_id',
+        'juicio_instancia_id',
         'tipo_documento_id',
         'estado_procesal_id',
         'origen_tipo',
@@ -33,6 +34,11 @@ class Documento extends Model
     public function juicio()
     {
         return $this->belongsTo(Juicio::class);
+    }
+
+    public function instancia()
+    {
+        return $this->belongsTo(JuicioInstancia::class, 'juicio_instancia_id');
     }
 
     public function tipoDocumento()
@@ -115,6 +121,12 @@ class Documento extends Model
 
     protected static function booted()
     {
+        static::creating(function ($documento) {
+            if (empty($documento->juicio_instancia_id) && !empty($documento->juicio_id)) {
+                $documento->juicio_instancia_id = JuicioInstancia::where('juicio_id', $documento->juicio_id)
+                    ->where('es_actual', true)->orderByDesc('secuencia')->value('id');
+            }
+        });
         static::saved(fn ($d) => $d->juicio_id ? Juicio::recalcularUltimaActividad($d->juicio_id) : null);
         static::deleted(fn ($d) => $d->juicio_id ? Juicio::recalcularUltimaActividad($d->juicio_id) : null);
     }

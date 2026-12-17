@@ -7,7 +7,7 @@
     }
 
 @endphp
-<div id="juicio-form" x-data="{ tab: @entangle('tab').defer }" class="content space-y-6">
+<div id="juicio-form" class="content space-y-6">
 
     {{-- BARRA DE PESTAÑAS --}}
     <div class="intro-y box p-6">
@@ -16,13 +16,14 @@
                 <span wire:loading.remove wire:target="volverListado"><i class="fas fa-arrow-left mr-1"></i> Volver</span>
                 <span wire:loading wire:target="volverListado">Volviendo…</span>
             </button>
-            <button type="button" class=" px-6 py-2" :class="{ 'btn-primary': tab==='juicio' }"  @click="tab='juicio'">Juicio</button>
-            <button type="button" class=" px-6 py-2" :class="{ 'btn-primary': tab==='sujetos' }"   @click="tab='sujetos'">Sujetos Procesales</button>
-            <button type="button" class=" px-6 py-2" :class="{ 'btn-primary': tab==='actividades' }" @click="tab='actividades'; setTimeout(() => { if(typeof loadActividadQuillEditor === 'function') loadActividadQuillEditor(); }, 150)">Actividades</button>
-            <button type="button" class=" px-6 py-2" :class="{ 'btn-primary': tab==='audiencias' }"     @click="tab='audiencias'">Audiencias</button>
-            <button type="button" class=" px-6 py-2" :class="{ 'btn-primary': tab==='documentos' }"   @click="tab='documentos'">Documentos</button>
-            <button type="button" class=" px-6 py-2" :class="{ 'btn-primary': tab==='funcionarios' }" @click="tab='funcionarios'">Funcionarios</button>
-            <button type="button" class=" px-6 py-2" :class="{ 'btn-primary': tab==='abogados' }" @click="tab='abogados'">Abogados</button>
+            <button type="button" class="px-6 py-2 {{ $tab === 'juicio' ? 'btn-primary' : '' }}" wire:click="setTab('juicio')">Juicio</button>
+            <button type="button" class="px-6 py-2 {{ $tab === 'sujetos' ? 'btn-primary' : '' }}" wire:click="setTab('sujetos')">Sujetos Procesales</button>
+            <button type="button" class="px-6 py-2 {{ $tab === 'instancias' ? 'btn-primary' : '' }}" wire:click="setTab('instancias')">Instancias</button>
+            <button type="button" class="px-6 py-2 {{ $tab === 'actividades' ? 'btn-primary' : '' }}" wire:click="setTab('actividades')">Actividades</button>
+            <button type="button" class="px-6 py-2 {{ $tab === 'audiencias' ? 'btn-primary' : '' }}" wire:click="setTab('audiencias')">Audiencias</button>
+            <button type="button" class="px-6 py-2 {{ $tab === 'documentos' ? 'btn-primary' : '' }}" wire:click="setTab('documentos')">Documentos</button>
+            <button type="button" class="px-6 py-2 {{ $tab === 'funcionarios' ? 'btn-primary' : '' }}" wire:click="setTab('funcionarios')">Funcionarios</button>
+            <button type="button" class="px-6 py-2 {{ $tab === 'abogados' ? 'btn-primary' : '' }}" wire:click="setTab('abogados')">Abogados</button>
 
         </div>
     </div>
@@ -44,36 +45,41 @@
         {{-- IZQUIERDA: CONTENIDO DE LAS PESTAÑAS (más ancho) --}}
         <div class="col-span-12 xl:col-span-8 2xl:col-span-9 space-y-8">
             {{-- juicio --}}
-            <div class="intro-y box" x-show="tab==='juicio'" x-cloak>
+            <div class="intro-y box {{ $tab === 'juicio' ? '' : 'hidden' }}">
                 @include('livewire.juicios.tabs.juicio')
             </div>
 
-             {{-- sujetos procesales --}}
-            <div class="intro-y box" x-show="tab==='sujetos'" x-cloak>
+            {{-- sujetos procesales --}}
+            <div class="intro-y box {{ $tab === 'sujetos' ? '' : 'hidden' }}">
                 @include('livewire.juicios.tabs.sujetos')
             </div>
 
+            {{-- instancias / recursos --}}
+            <div class="intro-y box {{ $tab === 'instancias' ? '' : 'hidden' }}">
+                @include('livewire.juicios.tabs.instancias')
+            </div>
+
             {{-- actividades --}}
-            <div class="intro-y box" x-show="tab==='actividades'" x-cloak>
+            <div class="intro-y box {{ $tab === 'actividades' ? '' : 'hidden' }}">
                 @include('livewire.juicios.tabs.actividades')
             </div>
 
             {{-- audiencias --}}
-            <div class="intro-y box" x-show="tab==='audiencias'" x-cloak>
+            <div class="intro-y box {{ $tab === 'audiencias' ? '' : 'hidden' }}">
                 @include('livewire.juicios.tabs.audiencias')
             </div>
 
             {{-- documentos --}}
-            <div class="intro-y box" x-show="tab==='documentos'" x-cloak>
+            <div class="intro-y box {{ $tab === 'documentos' ? '' : 'hidden' }}">
                 @include('livewire.juicios.tabs.documentos')
             </div>
 
             {{-- funcionarios --}}
-            <div class="intro-y box" x-show="tab==='funcionarios'" x-cloak>
+            <div class="intro-y box {{ $tab === 'funcionarios' ? '' : 'hidden' }}">
                 @include('livewire.juicios.tabs.funcionarios')
             </div>
             {{-- abogados --}}
-             <div class="intro-y box" x-show="tab==='abogados'" x-cloak>
+             <div class="intro-y box {{ $tab === 'abogados' ? '' : 'hidden' }}">
                 @include('livewire.juicios.tabs.abogados')
             </div>
 
@@ -167,6 +173,7 @@
     {{-- FIN MODAL --}}
     </div>
 
+    @include('livewire.juicios.modals.instancia')
     @include('livewire.juicios.modals.quick-abogado')
     @include('livewire.juicios.modals.quick-funcionario')
 

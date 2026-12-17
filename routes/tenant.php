@@ -36,6 +36,7 @@ use App\Http\Livewire\Cantones;
 use App\Http\Livewire\Unidades;
 use App\Http\Livewire\Materias;
 use App\Http\Livewire\Procedimientos;
+use App\Http\Livewire\TiposAccion;
 use App\Http\Livewire\Asuntos;
 use App\Http\Livewire\Fases;
 use App\Http\Livewire\EstadosProcesales;
@@ -119,6 +120,7 @@ Route::middleware([
         Route::get('cantones', Cantones::class)->name('cantones');
         Route::get('unidades', Unidades::class)->name('unidades');
         Route::get('materias', Materias::class)->name('materias');
+        Route::get('tipos-accion', TiposAccion::class)->name('tipos-accion');
         Route::get('procedimientos', Procedimientos::class)->name('procedimientos');
         Route::get('asuntos', Asuntos::class)->name('asuntos');
         Route::get('fases-procesales', Fases::class)->name('fases-procesales');

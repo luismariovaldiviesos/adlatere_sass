@@ -16,6 +16,7 @@ class JuicioHistorialEstado extends Model
 
     protected $fillable = [
         'juicio_id',
+        'juicio_instancia_id',
         'user_id',
         'estado_procesal_id',
         'tipo_movimiento',
@@ -36,6 +37,15 @@ class JuicioHistorialEstado extends Model
     {
         parent::boot();
 
+        static::creating(function ($historial) {
+            if (empty($historial->juicio_instancia_id) && !empty($historial->juicio_id)) {
+                $historial->juicio_instancia_id = JuicioInstancia::where('juicio_id', $historial->juicio_id)
+                    ->where('es_actual', true)
+                    ->orderByDesc('secuencia')
+                    ->value('id');
+            }
+        });
+
         // Evitar actualizaciones: si el modelo ya existe, no permitir cambios
         static::deleting(function () {
             throw new \Exception("El historial del juicio es inmutable y no puede ser eliminado.");
@@ -49,6 +59,10 @@ class JuicioHistorialEstado extends Model
 
     public function estadoProcesal(){
         return $this->belongsTo(EstadoProcesal::class, 'estado_procesal_id');
+    }
+
+    public function instancia(){
+        return $this->belongsTo(JuicioInstancia::class, 'juicio_instancia_id');
     }
 
     public function usuario(){

@@ -67,6 +67,12 @@
 
             @can('menu_procedimientos')
             <li>
+                <a href="{{ route('tipos-accion') }}" class="side-menu">
+                    <div class="side-menu__icon"> <i data-feather="layers"></i> </div>
+                    <div class="side-menu__title"> TIPOS DE ACCIÓN  </div>
+                </a>
+            </li>
+            <li>
                 <a href="{{ route('procedimientos') }}" class="side-menu">
                     <div class="side-menu__icon"> <i data-feather="shield"></i> </div>
                     <div class="side-menu__title"> PROCEDIMIENTOS  </div>

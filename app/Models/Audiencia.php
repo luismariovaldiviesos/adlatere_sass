@@ -11,6 +11,7 @@ class Audiencia extends Model
     use HasFactory, HasDocumentos;
     protected $fillable = [
         'juicio_id',
+        'juicio_instancia_id',
         'fecha_hora',
         'tipo_audiencia',
         'sala_enlace',
@@ -65,6 +66,12 @@ class Audiencia extends Model
 
     protected static function booted()
     {
+        static::creating(function ($audiencia) {
+            if (empty($audiencia->juicio_instancia_id) && !empty($audiencia->juicio_id)) {
+                $audiencia->juicio_instancia_id = JuicioInstancia::where('juicio_id', $audiencia->juicio_id)
+                    ->where('es_actual', true)->orderByDesc('secuencia')->value('id');
+            }
+        });
         static::saved(fn($a) => \App\Models\Juicio::recalcularUltimaActividad($a->juicio_id));
         static::deleted(fn($a) => \App\Models\Juicio::recalcularUltimaActividad($a->juicio_id));
     }

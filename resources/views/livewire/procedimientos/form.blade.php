@@ -19,11 +19,26 @@
                             @enderror
                         </div>
 
+                        <div>
+                            <label class="form-label">Tipo de Acción</label>
+                            <select wire:model.defer='tipo_accion_id' class="form-select form-select-lg">
+                                <option value="">No aplica / general</option>
+                                @foreach(($tipos_accion ?? []) as $tipoAccion)
+                                    <option value="{{ $tipoAccion->id }}">
+                                        {{ $tipoAccion->nombre }}{{ $tipoAccion->materia ? ' · ' . $tipoAccion->materia->nombre : '' }}
+                                    </option>
+                                @endforeach
+                            </select>
+                            @error('tipo_accion_id')
+                                <x-alert msg="{{ $message }}" />
+                            @enderror
+                        </div>
+
                         <div class="grid grid-cols-6">
                             <div class="col-end-2 bg-amber-500">
                                 <label class="form-label">Materia</label>
-                                <select wire:model.defer='materia_id' class="form-select form-select-lg sm:mr-2">
-                                   <option selected="elegir">Elegir</option>
+                                <select wire:model='materia_id' class="form-select form-select-lg sm:mr-2">
+                                   <option value="">Elegir</option>
                                    @foreach ($materias as $materia )
                                    <option value="{{ $materia->id }}">{{ $materia->nombre }}</option>
                                     @endforeach

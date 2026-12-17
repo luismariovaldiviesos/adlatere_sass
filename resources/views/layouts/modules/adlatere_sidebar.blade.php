@@ -36,7 +36,7 @@
             <li>
                 <a href="{{ route('unidades') }}" class="side-menu">
                     <div class="side-menu__icon"> <i data-feather="lock"></i> </div>
-                    <div class="side-menu__title"> UNIDADES  </div>
+                    <div class="side-menu__title"> DEPENDENCIAS  </div>
                 </a>
             </li>
             @endcan

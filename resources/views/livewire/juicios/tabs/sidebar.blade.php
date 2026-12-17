@@ -16,9 +16,9 @@
                 <div class="flex items-center py-4 px-5 bg-white rounded-lg border border-slate-100 hover:bg-slate-50 transition-colors shadow-sm">
                     <div class="flex items-center space-x-4 w-64 min-w-64">
                         <i class="w-5 h-5 text-slate-400" data-lucide="hash"></i>
-                        <span class="text-slate-600 font-medium text-lg">Proceso SATJE:</span>
+                        <span class="text-slate-600 font-medium text-lg">Proceso / Expediente:</span>
                     </div>
-                    <span class="font-semibold text-slate-800 text-lg flex-1">{{ $cod_satje ?? 'Borrador' }}</span>
+                    <span class="font-semibold text-slate-800 text-lg flex-1">{{ $cod_satje ?: ($numero_expediente_fiscal ?: 'Borrador') }}</span>
                 </div>
 
                 {{-- MATERIA --}}
@@ -34,11 +34,14 @@
                 <div class="flex items-center py-4 px-5 bg-white rounded-lg border border-slate-100 hover:bg-slate-50 transition-colors shadow-sm">
                     <div class="flex items-center space-x-4 w-64 min-w-64">
                         <i class="w-5 h-5 text-slate-400" data-lucide="map-pin"></i>
-                        <span class="text-slate-600 font-medium text-lg">Unidad Judicial:</span>
+                        <span class="text-slate-600 font-medium text-lg">Dependencia actual:</span>
                     </div>
                     <span class="font-semibold text-slate-800 text-lg flex-1">
-                        @if(isset($juicio->unidadJudicial))
-                            {{ $juicio->unidadJudicial->nombre }} ({{ $juicio->unidadJudicial->canton->nombre }})
+                        @php
+                            $dependenciaActual = optional(optional($juicio)->instanciaActual)->dependencia ?: optional($juicio)->unidadJudicial;
+                        @endphp
+                        @if($dependenciaActual)
+                            {{ $dependenciaActual->nombre }} ({{ $dependenciaActual->canton->nombre ?? '' }})
                         @else
                             No asignada
                         @endif

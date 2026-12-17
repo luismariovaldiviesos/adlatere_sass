@@ -26,6 +26,7 @@
                                    <option selected="elegir">Elegir</option>
                                   
                                    <option value="Juez">Juez </option>
+                                   <option value="Fiscal">Fiscal </option>
                                    <option value="Secretario">Secretario </option>
                                    <option value="Ayudante">Ayudante </option>
                                    <option value="Citador">Citador </option>
@@ -52,7 +53,7 @@
                                 @enderror  
                             </div>
                           <div class="col-span-12 mt-4">
-    <label class="form-label font-bold text-base">Unidades Judiciales Asignadas</label>
+    <label class="form-label font-bold text-base">Dependencias Asignadas</label>
     
     {{-- Contenedor con altura máxima y scroll vertical --}}
     <div class="border border-gray-200 rounded-md bg-white shadow-sm p-4 overflow-y-auto" style="max-height: 320px;">
@@ -82,7 +83,7 @@
             </div>
         @empty
             <div class="text-center text-gray-500 py-4">
-                No hay unidades judiciales registradas.
+                No hay dependencias registradas.
             </div>
         @endforelse
         

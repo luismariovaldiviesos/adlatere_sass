@@ -4,15 +4,15 @@
         
         {{-- BUSCADOR DINÁMICO DE FUNCIONARIOS --}}
         <div class="col-span-12 md:col-span-4 relative">
-            <label class="form-label text-base font-bold">Buscar Funcionario Judicial</label>
+            <label class="form-label text-base font-bold">Buscar funcionario / fiscal</label>
             <div class="relative">
                 <input type="text" 
                        wire:model.debounce.500ms="searchFuncionario" 
                        class="form-control h-12 text-lg" {{ !$unidad_id ? 'bg-gray-100 cursor-not-allowed' : '' }}"
-                       placeholder="{{ $unidad_id ? 'Escriba el nombre del Juez, Secretario...' : 'Seleccione una Unidad Judicial primero' }}"
+                       placeholder="{{ $unidad_id ? 'Escriba el nombre del Juez, Fiscal, Secretario...' : 'Seleccione una dependencia primero' }}"
                 @if(!$unidad_id) disabled @endif>
                    @if(!$unidad_id)
-        <small class="text-theme-12 block mt-1"><i class="fas fa-exclamation-triangle"></i> Debe seleccionar y guardar la Unidad Judicial en la pestaña principal para buscar funcionarios.</small>
+        <small class="text-theme-12 block mt-1"><i class="fas fa-exclamation-triangle"></i> Debe seleccionar y guardar la dependencia en la pestaña principal para buscar funcionarios.</small>
     @endif
                 
                 @if(strlen($searchFuncionario) > 0 && $showFuncionarioDropdown)
@@ -40,12 +40,12 @@
 
         {{-- SELECCIONAR O ESCRIBIR EL ROL EN EL JUICIO --}}
         <div class="col-span-12 md:col-span-3">
-            <label class="form-label text-base font-bold">Rol en el Juicio</label>
+            <label class="form-label text-base font-bold">Rol en la instancia actual</label>
             <select wire:model.defer="rol_en_juicio" class="form-select h-12 text-lg">
                 <option value="">Seleccione…</option>
                 <option value="Juez Ponente">Juez Ponente</option>
+                <option value="Fiscal">Fiscal</option>
                 <option value="Secretario">Secretario</option>
-                <option value="Fiscal de Turno">Fiscal de Turno</option>
                 <option value="Ayudante Judicial">Ayudante Judicial</option>
                 <option value="Citador">Citador</option>
             </select>
@@ -74,7 +74,7 @@
                 <tr class="bg-gray-200 text-gray-700">
                     <th class="p-4 font-bold border-b-2">Nombre</th>
                     <th class="p-4 font-bold border-b-2">Cargo Base</th>
-                    <th class="p-4 font-bold border-b-2 text-center">Rol en este Juicio</th>
+                    <th class="p-4 font-bold border-b-2 text-center">Rol en esta instancia</th>
                     <th class="p-4 font-bold border-b-2 text-center">Contacto</th>
                     <th class="p-4 font-bold border-b-2 text-center">Acciones</th>
                 </tr>
@@ -82,7 +82,7 @@
             <tbody>
                 @php
                     // Reutiliza el juicio ya cargado (con filtro de permisos); sin consultas extra
-                    $funcionariosAsignados = (isset($juicio) && $juicio) ? $juicio->funcionarios : [];
+                    $funcionariosAsignados = (isset($juicio) && $juicio && $juicio->instanciaActual) ? $juicio->instanciaActual->funcionarios : [];
                 @endphp
 
                 @forelse($funcionariosAsignados as $fa)
@@ -91,7 +91,7 @@
                     <td class="p-4 border-b">{{ $fa->cargo }}</td>
                     <td class="p-4 text-center border-b">
                         <span class="px-3 py-1 rounded-full text-xs font-bold shadow-sm bg-blue-100 text-blue-800">
-                            {{ $fa->pivot->rol_en_juicio }}
+                            {{ $fa->pivot->rol }}
                         </span>
                     </td>
                     <td class="p-4 text-center border-b">
@@ -112,7 +112,7 @@
                 <tr>
                     <td colspan="5" class="p-10 text-center text-gray-500 text-lg">
                         <i class="fas fa-gavel fa-3x mb-3 text-gray-300 block"></i>
-                        Aún no hay funcionarios judiciales asignados a este juicio.
+                        Aún no hay funcionarios asignados a esta instancia.
                     </td>
                 </tr>
                 @endforelse

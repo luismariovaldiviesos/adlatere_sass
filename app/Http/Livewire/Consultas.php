@@ -945,6 +945,15 @@ class Consultas extends Component
                 'prioridad'          => 'Media',
             ]);
 
+            $instancia = app(\App\Services\JuicioInstanciaService::class)->crearInicial($juicio, [
+                'tipo_instancia_codigo' => 'PRIMERA_INSTANCIA',
+                'dependencia_id' => null,
+                'estado_procesal_id' => $estadoInicial->id,
+                'fecha_ingreso' => now()->toDateString(),
+            ]);
+            $instanciaId = $instancia->id;
+            $juicio->refresh();
+
             // Cliente de la consulta -> actor de la carátula, marcado como cliente del despacho
             if (!$juicio->participantes()->where('customer_id', $consulta->customer_id)->exists()) {
                 $juicio->participantes()->attach($consulta->customer_id, ['rol' => 'actor', 'es_cliente' => true]);
@@ -955,7 +964,7 @@ class Consultas extends Component
                  // Abogado de la consulta -> patrocinador de la carátula (nunca en cero)
             $idAbogado = $consulta->abogado_id ?: auth()->id();
             $consulta->abogado_id = $consulta->abogado_id ?: auth()->id();
-            $juicio->abogados()->attach($idAbogado, ['rol_en_juicio' => 'Abogado Patrocinador']);
+            $juicio->abogados()->attach($idAbogado, ['rol_en_juicio' => 'Abogado Patrocinador', 'juicio_instancia_id' => $instanciaId]);
 
             // Comprobante de la consulta -> gestor documental del juicio nuevo
             if ($consulta->comprobante_ruta) {
@@ -963,6 +972,7 @@ class Consultas extends Component
                 $documentoComprobante = new Documento();
                 $documentoComprobante->fill([
                     'juicio_id' => $juicio->id,
+                    'juicio_instancia_id' => $instanciaId,
                     'tipo_documento_id' => $tipoComprobante,
                     'estado_procesal_id' => $juicio->estado_procesal_id,
                     'origen_tipo' => 'Consulta',
@@ -983,6 +993,7 @@ class Consultas extends Component
                 if ($tipo) {
                     Actividad::create([
                         'juicio_id'         => $juicio->id,
+                        'juicio_instancia_id' => $instanciaId,
                         'tipo_actividad_id' => $tipo->id,
                         'estado_procesal_id' => $juicio->estado_procesal_id,
                         'user_id'           => $consulta->abogado_id ?: auth()->id(),
@@ -997,6 +1008,7 @@ class Consultas extends Component
 
             \App\Models\JuicioHistorialEstado::create([
                 'juicio_id'          => $juicio->id,
+                'juicio_instancia_id' => $instanciaId,
                 'user_id'            => auth()->id(),
                 'estado_procesal_id' => $juicio->estado_procesal_id,
                 'tipo_movimiento'    => 'juicio_creado',

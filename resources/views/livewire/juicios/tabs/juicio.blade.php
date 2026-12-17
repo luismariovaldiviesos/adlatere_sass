@@ -14,11 +14,36 @@
     </div>
     @endif
     <div class="col-span-12 md:col-span-12 grid grid-cols-12 gap-6">
-        
-        <div class="col-span-12 md:col-span-3">
-            <label class="form-label text-base font-bold"># Proceso SATJE</label>
-            <input type="text" wire:model.defer='cod_satje' class="form-control h-12 text-lg" placeholder="01333-202X-XXXXX" {{ $soloLectura ? 'disabled' : '' }}>
+        @php
+            $accionSeleccionada = collect($tipos_accion ?? [])->firstWhere('id', (int) $tipo_accion_id);
+            $requiereFiscalia = (bool) optional($accionSeleccionada)->requiere_fiscalia;
+        @endphp
+        <div class="col-span-12 md:col-span-4">
+            <label class="form-label text-base font-bold">Tipo de Acción</label>
+            <select wire:model="tipo_accion_id" class="form-select h-12 text-lg" {{ $soloLectura ? 'disabled' : '' }}>
+                <option value="">No aplica / seleccionar...</option>
+                @foreach(($tipos_accion ?? []) as $tipoAccion)
+                    <option value="{{ $tipoAccion->id }}">
+                        {{ $tipoAccion->nombre }}{{ $tipoAccion->materia ? ' · ' . $tipoAccion->materia->nombre : '' }}
+                    </option>
+                @endforeach
+            </select>
+            @error('tipo_accion_id') <x-alert msg="{{ $message }}" /> @enderror
+        </div>
+
+        <div class="col-span-12 md:col-span-4">
+            <label class="form-label text-base font-bold"># Proceso Judicial / SATJE</label>
+            <input type="text" wire:model.defer='cod_satje' class="form-control h-12 text-lg"
+                   placeholder="{{ $requiereFiscalia ? 'Se asigna al pasar a sede judicial' : '01333-202X-XXXXX' }}"
+                   {{ $soloLectura ? 'disabled' : '' }}>
             @error('cod_satje') <x-alert msg="{{ $message }}" /> @enderror
+        </div>
+
+        <div class="col-span-12 md:col-span-4">
+            <label class="form-label text-base font-bold"># Expediente Fiscal (NDD)</label>
+            <input type="text" wire:model.defer='numero_expediente_fiscal' class="form-control h-12 text-lg"
+                   placeholder="Ej: 010101826050123" {{ $soloLectura ? 'disabled' : '' }}>
+            @error('numero_expediente_fiscal') <x-alert msg="{{ $message }}" /> @enderror
         </div>
 
         <div class="col-span-12 md:col-span-3">
@@ -35,6 +60,13 @@
                 <option value="Urgente">Urgente</option>
             </select>
             @error('prioridad') <x-alert msg="{{ $message }}" /> @enderror
+        </div>
+
+        <div class="col-span-12 md:col-span-6">
+            <div class="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
+                <i class="fas fa-info-circle mr-1"></i>
+                En acción penal pública la causa nace en Fiscalía. El número SATJE puede quedar vacío hasta la formulación de cargos; luego registre una nueva instancia para pasar a sede judicial.
+            </div>
         </div>
 
         <div class="col-span-12 border-t border-gray-200 my-2"></div>
@@ -62,11 +94,11 @@
         </div>
 
         <div class="col-span-12 md:col-span-4">
-            <label class="form-label text-base font-bold">Unidad Judicial</label>
+            <label class="form-label text-base font-bold">{{ $requiereFiscalia ? 'Fiscalía' : 'Unidad Judicial / Dependencia' }}</label>
             <select wire:model='unidad_id' class="form-select h-12 text-lg" {{ $soloLectura || empty($unidades_judiciales) ? 'disabled' : '' }}>
-                <option value="">Seleccione Unidad...</option>
+                <option value="">{{ $requiereFiscalia ? 'Seleccione Fiscalía...' : 'Seleccione Unidad...' }}</option>
                 @foreach($unidades_judiciales as $u)
-                    <option value="{{ $u->id }}">{{ $u->nombre }}</option>
+                    <option value="{{ $u->id }}">{{ $u->nombre }} · {{ $u->tipo_label }}</option>
                 @endforeach
             </select>
             @error('unidad_id') <x-alert msg="{{ $message }}" /> @enderror
@@ -127,7 +159,7 @@
             <select wire:model.defer='estado_procesal_id' class="form-select h-12 text-lg" {{ $puedeEditarEstadoProcesal && !empty($estados_procesales) ? '' : 'disabled' }}>
                 <option value="">{{ empty($estados_procesales) ? ($materia_id ? 'No hay estados para esta materia...' : 'Seleccione una Materia primero...') : 'Seleccione Estado...' }}</option>
                 @foreach($estados_procesales as $e)
-                    <option value="{{ $e->id }}">{{ $e->nombre }}</option>
+                    <option value="{{ $e->id }}">{{ $e->fase->nombre ?? 'Sin fase' }} · {{ $e->nombre }}</option>
                 @endforeach
             </select>
             @if(empty($estados_procesales) && $materia_id && !$soloLectura)

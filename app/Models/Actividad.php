@@ -13,6 +13,7 @@ class Actividad extends Model
 
     protected $fillable = [
         'juicio_id',
+        'juicio_instancia_id',
         'tipo_actividad_id',
         'estado_procesal_id',
         'user_id',
@@ -34,6 +35,12 @@ class Actividad extends Model
 
     protected static function booted()
     {
+        static::creating(function ($actividad) {
+            if (empty($actividad->juicio_instancia_id) && !empty($actividad->juicio_id)) {
+                $actividad->juicio_instancia_id = JuicioInstancia::where('juicio_id', $actividad->juicio_id)
+                    ->where('es_actual', true)->orderByDesc('secuencia')->value('id');
+            }
+        });
         static::saved(fn($a) => \App\Models\Juicio::recalcularUltimaActividad($a->juicio_id));
         static::deleted(fn($a) => \App\Models\Juicio::recalcularUltimaActividad($a->juicio_id));
     }
@@ -130,6 +137,10 @@ class Actividad extends Model
 
    public function juicio(){
         return $this->belongsTo(Juicio::class, 'juicio_id');
+   }
+
+   public function instancia(){
+        return $this->belongsTo(JuicioInstancia::class, 'juicio_instancia_id');
    }
 
    public function tarea(){

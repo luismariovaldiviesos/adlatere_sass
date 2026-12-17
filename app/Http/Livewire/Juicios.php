@@ -28,7 +28,9 @@ class Juicios extends Component
     protected $paginationTheme = 'tailwind';
 
     //variables juicios
-    public $cod_satje, $asunto_id, $estado_procesal_id, $fecha_inicio, $prioridad = 'Baja';
+    public $cod_satje, $numero_expediente_fiscal, $asunto_id, $estado_procesal_id, $fecha_inicio, $prioridad = 'Baja';
+    public $tipo_accion_id = null;
+    public $tipos_accion = [];
 
     // variables para todas las pestañas
        //alumno para todas las fichas
@@ -122,6 +124,12 @@ class Juicios extends Component
     public $qf_unidad_nombre = '';
 
 
+    // instancias / recursos
+    public $showInstanciaModal = false;
+    public $inst_tipo_instancia_id, $inst_tipo_recurso_id, $inst_recurrente;
+    public $inst_dependencia_id, $inst_estado_procesal_id, $inst_fecha_ingreso, $inst_numero_proceso_judicial, $inst_observaciones;
+    public $inst_dependencias = [], $inst_tipos_instancia = [], $inst_tipos_recurso = [], $inst_estados = [];
+
     // para el roadmap de actividades
     public $historialRoadmap = [];
     public $juicioRoadmap = null;
@@ -139,12 +147,37 @@ class Juicios extends Component
     public $firmaOpciones = [];
     public $firmaArchivoPersonal;
 
+    public function setTab($tab)
+    {
+        if (in_array($tab, ['juicio', 'sujetos', 'instancias', 'actividades', 'audiencias', 'documentos', 'funcionarios', 'abogados'], true)) {
+            $this->tab = $tab;
+        }
+    }
+
+    public function hydrate()
+    {
+        foreach ([
+            'provincias', 'cantones', 'unidades_judiciales', 'materias', 'procedimientos', 'asuntos',
+            'estados_procesales', 'tipos_accion', 'q_cantones', 'customers', 'abogados_list',
+            'funcionarios_list', 'plantillas_disponibles', 'historialRoadmap', 'actividades',
+            'inst_dependencias', 'inst_estados', 'inst_tipos_instancia', 'inst_tipos_recurso',
+        ] as $propiedad) {
+            $valor = $this->{$propiedad};
+            if ($valor instanceof \Illuminate\Support\Collection || is_array($valor)) {
+                $this->{$propiedad} = collect($valor)->map(function ($item) {
+                    return is_array($item) ? json_decode(json_encode($item)) : $item;
+                });
+            }
+        }
+    }
+
     public function mount()
     {
         $this->provincias = \App\Models\Provincia::orderBy('nombre', 'asc')->get();
         // Las materias se cargan al seleccionar la unidad judicial.
         $this->materias = [];
         $this->estados_procesales = [];
+        $this->tipos_accion = \App\Models\TipoAccion::where('activo', true)->orderBy('orden')->orderBy('nombre')->get();
         $this->q_cantones = \App\Models\Canton::orderBy('nombre', 'asc')->get();
         
         if($this->selected_id > 0) {
@@ -192,7 +225,18 @@ class Juicios extends Component
         }
         $q = Juicio::with([
             'asunto.procedimiento.materia',
+            'asunto.procedimiento.tipoAccion',
             'unidadJudicial.canton.provincia',
+            'instanciaActual.dependencia.canton.provincia',
+            'instanciaActual.tipoInstancia',
+            'instanciaActual.tipoRecurso',
+            'instanciaActual.estadoProcesal',
+            'instanciaActual.funcionarios',
+            'instancias.tipoInstancia',
+            'instancias.tipoRecurso',
+            'instancias.dependencia',
+            'instancias.estadoProcesal',
+            'instancias.funcionarios',
             'actores.canton', 'demandados.canton', 'estadoProcesal',
             'abogados', 'abogadoRepresentante',
         ]);
@@ -237,10 +281,25 @@ class Juicios extends Component
         return true;
     }
 
+    private function juicioRequiereFiscalia($juicio): bool
+    {
+        $tipoAccion = optional(optional(optional($juicio->asunto)->procedimiento)->tipoAccion);
+        if ($tipoAccion) {
+            return (bool) $tipoAccion->requiere_fiscalia;
+        }
+
+        return optional(optional($juicio->instanciaActual)->dependencia)->tipo === 'FISCALIA';
+    }
+
     private function caratulaCompleta($juicio)
     {
-        return $juicio
-            && !empty($juicio->cod_satje)
+        if (!$juicio) return false;
+
+        $numeroOk = $this->juicioRequiereFiscalia($juicio)
+            ? !empty($juicio->numero_expediente_fiscal)
+            : !empty($juicio->cod_satje);
+
+        return $numeroOk
             && !empty($juicio->asunto_id)
             && !empty($juicio->estado_procesal_id)
             && !empty($juicio->fecha_inicio)
@@ -266,7 +325,10 @@ class Juicios extends Component
     {
         $faltantes = [];
         if (!$this->caratulaCompleta($juicio)) {
-            $faltantes[] = 'carátula completa (SATJE, asunto, estado, fecha de inicio, unidad y prioridad)';
+            $numero = $this->juicioRequiereFiscalia($juicio)
+                ? 'expediente fiscal (NDD)'
+                : 'número de proceso judicial/SATJE';
+            $faltantes[] = 'carátula completa (' . $numero . ', asunto, estado, fecha de inicio, dependencia y prioridad)';
         }
         if (!$this->tienePatrocinador($juicio)) {
             $faltantes[] = 'abogado patrocinador';
@@ -468,6 +530,12 @@ class Juicios extends Component
         return $this->esAdmin();
     }
 
+    private function puedeGestionarInstancias($juicio = null): bool
+    {
+        if (!$juicio) return false;
+        return $this->esAdmin() || ($this->esAbogado() && $this->esPatrocinadorActual($juicio));
+    }
+
     private function usuarioPuedeGestionarBase($notificar = true)
     {
         if (!$this->selected_id) {
@@ -590,34 +658,118 @@ class Juicios extends Component
          $this->showDropdown = false; // FORZAR QUE SE CIERRE LA CAJA
     }
 
-    public function updatedProvinciaId($value)
+    private function requiereFiscaliaSeleccionada(): bool
     {
-        $this->cantones = \App\Models\Canton::where('provincia_id', $value)->orderBy('nombre', 'asc')->get();
-        $this->canton_id = null;
-        $this->unidad_id = null;
-        $this->unidades_judiciales = [];
-        $this->funcionario_id = null;
-        $this->searchFuncionario = '';
-        $this->funcionarios_list = [];
+        if (!$this->tipo_accion_id) {
+            return false;
+        }
+
+        $accion = \App\Models\TipoAccion::find($this->tipo_accion_id);
+        return $accion ? $accion->requiereFiscaliaEfectivo() : false;
     }
 
-    public function updatedCantonId($value)
+    private function tipoInstanciaParaFormulario(): ?int
     {
-        $this->unidades_judiciales = \App\Models\Unidad::where('canton_id', $value)->orderBy('nombre', 'asc')->get();
-        $this->unidad_id = null;
-        $this->funcionario_id = null;
-        $this->searchFuncionario = '';
-        $this->funcionarios_list = [];
+        if ($this->juicio && $this->juicio->instanciaActual) {
+            return $this->juicio->instanciaActual->tipo_instancia_id;
+        }
+
+        $codigo = $this->requiereFiscaliaSeleccionada() ? 'PREPROCESAL_FISCAL' : 'PRIMERA_INSTANCIA';
+        return optional(\App\Models\TipoInstancia::where('codigo', $codigo)->first())->id;
     }
 
-    public function updatedUnidadId($value)
+    private function cargarDependenciasPorCanton($cantonId): void
     {
-        $this->materias = $value
-            ? Materia::whereHas('unidades', fn ($q) => $q->where('unidads.id', $value))
+        if (!$cantonId) {
+            $this->unidades_judiciales = [];
+            return;
+        }
+
+        $query = \App\Models\Unidad::where('canton_id', $cantonId)->where('activo', true);
+
+        if ($this->requiereFiscaliaSeleccionada()) {
+            $query->where('tipo', 'FISCALIA');
+        } else {
+            $query->whereIn('tipo', ['UNIDAD_JUDICIAL', 'TRIBUNAL_DISTRITAL']);
+        }
+
+        $this->unidades_judiciales = $query->orderBy('tipo')->orderBy('nombre', 'asc')->get();
+    }
+
+    private function cargarMateriasPorDependencia($dependenciaId): array
+    {
+        if (!$dependenciaId) {
+            return [];
+        }
+
+        $dependencia = \App\Models\Unidad::find($dependenciaId);
+        if (!$dependencia) {
+            return [];
+        }
+
+        if ($dependencia->tipo === 'FISCALIA') {
+            if ($this->tipo_accion_id) {
+                $accion = \App\Models\TipoAccion::find($this->tipo_accion_id);
+                if ($accion && $accion->materia_id) {
+                    return Materia::whereKey($accion->materia_id)->orderBy('nombre')->get()->all();
+                }
+            }
+
+            return Materia::whereHas('tiposAccion', fn ($q) => $q->where('activo', true))
                 ->orderBy('nombre', 'asc')
                 ->get()
-            : [];
+                ->all();
+        }
 
+        return Materia::whereHas('unidades', fn ($q) => $q->where('dependencias.id', $dependenciaId))
+            ->orderBy('nombre', 'asc')
+            ->get()
+            ->all();
+    }
+
+    private function cargarProcedimientosPorMateria($materiaId, $tipoAccionId = null): void
+    {
+        if (!$materiaId) {
+            $this->procedimientos = [];
+            return;
+        }
+
+        $query = Procedimiento::where('materia_id', $materiaId);
+        if ($tipoAccionId) {
+            $query->where('tipo_accion_id', $tipoAccionId);
+        }
+
+        $this->procedimientos = $query->orderBy('nombre', 'asc')->get();
+    }
+
+    private function cargarEstadosProcesales($materiaId, $tipoAccionId = null, $tipoInstanciaId = null): void
+    {
+        if (!$materiaId) {
+            $this->estados_procesales = [];
+            return;
+        }
+
+        $this->estados_procesales = EstadoProcesal::whereHas('fase', function ($q) use ($materiaId, $tipoAccionId, $tipoInstanciaId) {
+            $q->where('materia_id', $materiaId);
+            if ($tipoAccionId) {
+                $q->where(function ($qr) use ($tipoAccionId) {
+                    $qr->whereNull('tipo_accion_id')->orWhere('tipo_accion_id', $tipoAccionId);
+                });
+            }
+            if ($tipoInstanciaId) {
+                $q->where(function ($qr) use ($tipoInstanciaId) {
+                    $qr->whereNull('tipo_instancia_id')->orWhere('tipo_instancia_id', $tipoInstanciaId);
+                });
+            }
+        })
+            ->with('fase')
+            ->orderBy('fase_id', 'asc')
+            ->orderBy('nombre', 'asc')
+            ->get();
+    }
+
+    private function limpiarDependenciaYMateria(): void
+    {
         $this->materia_id = null;
         $this->procedimiento_id = null;
         $this->asunto_id = null;
@@ -625,23 +777,84 @@ class Juicios extends Component
         $this->asuntos = [];
         $this->estado_procesal_id = null;
         $this->estados_procesales = [];
-
         $this->funcionario_id = null;
         $this->searchFuncionario = '';
         $this->funcionarios_list = [];
     }
 
+    public function updatedProvinciaId($value)
+    {
+        $this->cantones = \App\Models\Canton::where('provincia_id', $value)->orderBy('nombre', 'asc')->get();
+        $this->canton_id = null;
+        $this->unidad_id = null;
+        $this->unidades_judiciales = [];
+        $this->limpiarDependenciaYMateria();
+        $this->materias = [];
+    }
+
+    public function updatedCantonId($value)
+    {
+        $this->cargarDependenciasPorCanton($value);
+        $this->unidad_id = null;
+        $this->materias = [];
+        $this->limpiarDependenciaYMateria();
+    }
+
+    public function updatedTipoAccionId($value)
+    {
+        $this->tipo_accion_id = $value ?: null;
+        $this->unidad_id = null;
+        $this->materias = [];
+        $this->limpiarDependenciaYMateria();
+
+        if ($this->canton_id) {
+            $this->cargarDependenciasPorCanton($this->canton_id);
+        }
+
+        if ($this->tipo_accion_id) {
+            $accion = \App\Models\TipoAccion::find($this->tipo_accion_id);
+            if ($accion) {
+                $this->materia_id = $accion->materia_id;
+                $this->materias = $this->materia_id
+                    ? Materia::whereKey($this->materia_id)->get()
+                    : collect();
+                $this->cargarProcedimientosPorMateria($this->materia_id, $this->tipo_accion_id);
+                $this->cargarEstadosProcesales($this->materia_id, $this->tipo_accion_id, $this->tipoInstanciaParaFormulario());
+            }
+        }
+    }
+
+    public function updatedUnidadId($value)
+    {
+        $this->materias = collect($this->cargarMateriasPorDependencia($value));
+        $this->limpiarDependenciaYMateria();
+
+        if ($this->tipo_accion_id) {
+            $accion = \App\Models\TipoAccion::find($this->tipo_accion_id);
+            if ($accion) {
+                $this->materia_id = $accion->materia_id;
+                $this->cargarProcedimientosPorMateria($this->materia_id, $this->tipo_accion_id);
+                $this->cargarEstadosProcesales($this->materia_id, $this->tipo_accion_id, $this->tipoInstanciaParaFormulario());
+            }
+        }
+    }
+
     // para actualizar materia buscamos los procedimientos relacionados
     public function updatedMateriaId($value)
     {
-        $this->procedimientos = Procedimiento::where('materia_id', $value)->orderBy('nombre', 'asc')->get();
+        if ($this->tipo_accion_id) {
+            $accion = \App\Models\TipoAccion::find($this->tipo_accion_id);
+            if ($accion && (int) $accion->materia_id !== (int) $value) {
+                $this->tipo_accion_id = null;
+                $this->unidad_id = null;
+                if ($this->canton_id) {
+                    $this->cargarDependenciasPorCanton($this->canton_id);
+                }
+            }
+        }
 
-        $this->estados_procesales = $value
-            ? EstadoProcesal::whereHas('fase', fn ($q) => $q->where('materia_id', $value))
-                ->orderBy('fase_id', 'asc')
-                ->orderBy('nombre', 'asc')
-                ->get()
-            : [];
+        $this->cargarProcedimientosPorMateria($value, $this->tipo_accion_id);
+        $this->cargarEstadosProcesales($value, $this->tipo_accion_id, $this->tipoInstanciaParaFormulario());
         $this->estado_procesal_id = null;
 
         //reseteamos los hijos para que no queden huerfanos
@@ -662,7 +875,7 @@ class Juicios extends Component
     public function render()
     {
         $base = $this->verArchivados ? Juicio::onlyTrashed() : Juicio::query();
-        $info = $base->with('asunto.procedimiento.materia', 'abogados', 'clientes', 'estadoProcesal', 'finanza') // Carga la relación automáticamente
+        $info = $base->with('asunto.procedimiento.materia', 'asunto.procedimiento.tipoAccion', 'abogados', 'clientes', 'estadoProcesal', 'instanciaActual.dependencia', 'instanciaActual.tipoInstancia', 'finanza') // Carga la relación automáticamente
             ->withCount(['actividades', 'audiencias', 'documentos', 'pagos']); // conteos para Eliminar/Archivar (van en la misma consulta)
         // Visibilidad: admin todo, abogado solo sus juicios asignados
         if (!$this->esAdmin() && !$this->esAsistente()) {
@@ -673,8 +886,9 @@ class Juicios extends Component
         }
         // Sin texto no se filtra (evita LIKE '%%' + EXISTS que barren tablas sin índice)
         if (trim($this->search) !== '') {
-            $info = $info->where(function($q) {
+                $info = $info->where(function($q) {
                     $q->where('cod_satje', 'like', "%{$this->search}%")
+                      ->orWhere('numero_expediente_fiscal', 'like', "%{$this->search}%")
                       ->orWhereHas('asunto', function($query) { // Permite buscar también por el nombre del asunto
                           $query->where('nombre', 'like', "%{$this->search}%");
                       })
@@ -711,6 +925,9 @@ class Juicios extends Component
             : false;
         $puedeEditarPrioridadCaratula = $this->form
             ? $this->puedeEditarPrioridadEnCaratula()
+            : false;
+        $puedeGestionarInstancias = ($this->form && $this->juicio)
+            ? $this->puedeGestionarInstancias($this->juicio)
             : false;
 
         $docTipos = $this->form
@@ -768,6 +985,7 @@ class Juicios extends Component
             'puedeEditarBase' => $puedeEditarBase,
             'puedeEditarEstadoProcesal' => $puedeEditarEstadoProcesal,
             'puedeEditarPrioridadCaratula' => $puedeEditarPrioridadCaratula,
+            'puedeGestionarInstancias' => $puedeGestionarInstancias,
             'docTipos' => $docTipos,
             'docActividades' => $docActividades,
             'docAudiencias' => $docAudiencias,
@@ -824,10 +1042,12 @@ class Juicios extends Component
     {
         $this->resetPage();
         $this->resetValidation();
-        $this->reset('cod_satje','asunto_id','unidad_id','provincia_id','canton_id','materia_id',
+        $this->reset('cod_satje','numero_expediente_fiscal','tipo_accion_id','asunto_id','unidad_id','provincia_id','canton_id','materia_id',
         'procedimiento_id','estado_procesal_id','fecha_inicio','prioridad','selected_id','search',
         'doc_nombre','doc_descripcion','doc_archivo','doc_tipo_documento_id','doc_estado_procesal_id','doc_vinculo_id',
-        'doc_usar_etapa_actividad','doc_modal','doc_contexto_titulo');
+        'doc_usar_etapa_actividad','doc_modal','doc_contexto_titulo', 'showInstanciaModal',
+        'inst_tipo_instancia_id','inst_tipo_recurso_id','inst_recurrente','inst_dependencia_id',
+        'inst_estado_procesal_id','inst_fecha_ingreso','inst_numero_proceso_judicial','inst_observaciones');
         $this->doc_vinculo_tipo = 'expediente';
         $this->doc_usar_etapa_actividad = true;
         $this->cantones = [];
@@ -836,6 +1056,10 @@ class Juicios extends Component
         $this->procedimientos = [];
         $this->asuntos = [];
         $this->estados_procesales = [];
+        $this->inst_dependencias = [];
+        $this->inst_estados = [];
+        $this->inst_tipos_recurso = [];
+        $this->tipos_accion = \App\Models\TipoAccion::where('activo', true)->orderBy('orden')->orderBy('nombre')->get();
     }
 
        public function saveJuicio(){
@@ -867,33 +1091,90 @@ class Juicios extends Component
             $this->guardarCambiosCaratulaBloqueada($juicioActual, $puedeEstado, $puedePrioridad);
             return;
         }
-        $this->validate(array_merge(Juicio::rules($this->selected_id), [
+        $accion = $this->tipo_accion_id ? \App\Models\TipoAccion::find($this->tipo_accion_id) : null;
+        $requiereFiscalia = $accion ? $accion->requiereFiscaliaEfectivo() : false;
+
+        if ($accion && !$this->materia_id) {
+            $this->materia_id = $accion->materia_id;
+        }
+
+        $materiaTieneAcciones = $this->materia_id
+            && \App\Models\TipoAccion::where('materia_id', $this->materia_id)->where('activo', true)->exists();
+        $esFiscalia = $this->unidad_id
+            && \App\Models\Unidad::whereKey($this->unidad_id)->where('tipo', 'FISCALIA')->exists();
+        $tipoInstanciaFase = $juicioActual?->instanciaActual?->tipo_instancia_id
+            ?: optional(\App\Models\TipoInstancia::where('codigo', $requiereFiscalia ? 'PREPROCESAL_FISCAL' : 'PRIMERA_INSTANCIA')->first())->id;
+
+        $reglas = Juicio::rules($this->selected_id, $requiereFiscalia);
+        $reglas = array_merge($reglas, [
             'provincia_id' => 'required|exists:provincias,id',
             'canton_id' => ['required', Rule::exists('cantones', 'id')->where('provincia_id', $this->provincia_id)],
-            'unidad_id' => ['required', Rule::exists('unidads', 'id')->where('canton_id', $this->canton_id)],
-            'materia_id' => [
-                'required',
-                Rule::exists('materia_unidad', 'materia_id')->where('unidad_id', $this->unidad_id),
+            'tipo_accion_id' => [
+                $materiaTieneAcciones ? 'required' : 'nullable',
+                Rule::exists('tipos_accion', 'id')->where('materia_id', $this->materia_id),
             ],
-            'procedimiento_id' => ['required', Rule::exists('procedimientos', 'id')->where('materia_id', $this->materia_id)],
+            'unidad_id' => [
+                'required',
+                Rule::exists('dependencias', 'id')->where(function ($query) use ($requiereFiscalia) {
+                    $query->where('canton_id', $this->canton_id)->where('activo', true);
+                    if ($requiereFiscalia) {
+                        $query->where('tipo', 'FISCALIA');
+                    } else {
+                        $query->whereIn('tipo', ['UNIDAD_JUDICIAL', 'TRIBUNAL_DISTRITAL']);
+                    }
+                }),
+            ],
+            'materia_id' => ['required', Rule::exists('materias', 'id')],
+            'procedimiento_id' => ['required'],
             'asunto_id' => ['required', Rule::exists('asuntos', 'id')->where('procedimiento_id', $this->procedimiento_id)],
             'estado_procesal_id' => [
                 'required',
                 Rule::exists('estados_procesales', 'id')->whereIn(
                     'fase_id',
-                    \App\Models\Fase::where('materia_id', $this->materia_id)->pluck('id')
+                    \App\Models\Fase::where('materia_id', $this->materia_id)
+                        ->when($this->tipo_accion_id, function ($q) {
+                            $q->where(function ($qr) {
+                                $qr->whereNull('tipo_accion_id')->orWhere('tipo_accion_id', $this->tipo_accion_id);
+                            });
+                        })
+                        ->when($tipoInstanciaFase, function ($q) use ($tipoInstanciaFase) {
+                            $q->where(function ($qr) use ($tipoInstanciaFase) {
+                                $qr->whereNull('tipo_instancia_id')->orWhere('tipo_instancia_id', $tipoInstanciaFase);
+                            });
+                        })
+                        ->pluck('id')
                 ),
             ],
-        ]), array_merge(Juicio::messages(), [
+        ]);
+
+        if (!$esFiscalia) {
+            $reglas['materia_id'][] = Rule::exists('materia_unidad', 'materia_id')->where('unidad_id', $this->unidad_id);
+        }
+
+        $reglas['materia_id'][] = function ($attribute, $value, $fail) use ($accion) {
+            if ($accion && (int) $value !== (int) $accion->materia_id) {
+                $fail('La materia seleccionada no corresponde al tipo de acción.');
+            }
+        };
+
+        $procRule = Rule::exists('procedimientos', 'id')->where('materia_id', $this->materia_id);
+        if ($this->tipo_accion_id) {
+            $procRule->where('tipo_accion_id', $this->tipo_accion_id);
+        }
+        $reglas['procedimiento_id'][] = $procRule;
+
+        $this->validate($reglas, array_merge(Juicio::messages(), [
             'provincia_id.required' => 'Seleccione la provincia.',
             'canton_id.required' => 'Seleccione el cantón.',
             'canton_id.exists' => 'El cantón no pertenece a la provincia seleccionada.',
-            'unidad_id.exists' => 'La unidad judicial no pertenece al cantón seleccionado.',
+            'unidad_id.required' => 'Seleccione la dependencia inicial.',
+            'unidad_id.exists' => 'La dependencia no pertenece al cantón o no corresponde al tipo de acción.',
             'materia_id.required' => 'Seleccione la materia.',
             'procedimiento_id.required' => 'Seleccione el procedimiento.',
-            'procedimiento_id.exists' => 'El procedimiento no pertenece a la materia seleccionada.',
+            'procedimiento_id.exists' => 'El procedimiento no pertenece a la materia o al tipo de acción seleccionado.',
             'asunto_id.exists' => 'El asunto no pertenece al procedimiento seleccionado.',
-            'estado_procesal_id.exists' => 'El estado procesal no corresponde a la materia seleccionada.',
+            'estado_procesal_id.exists' => 'El estado procesal no corresponde a la materia o acción seleccionada.',
+            'tipo_accion_id.required' => 'Seleccione el tipo de acción para esta materia.',
         ]));
         $idAb = null;
         if ($eraNuevo) {
@@ -921,7 +1202,8 @@ class Juicios extends Component
             : ($juicioActual->prioridad ?? 'Baja');
 
         $datosJuicio = [
-            'cod_satje' => $this->cod_satje,
+            'cod_satje' => trim((string) $this->cod_satje) ?: null,
+            'numero_expediente_fiscal' => trim((string) $this->numero_expediente_fiscal) ?: null,
             'asunto_id' => $this->asunto_id,
             'unidad_id' => $this->unidad_id,
             'estado_procesal_id' => $estadoSeguro,
@@ -934,11 +1216,37 @@ class Juicios extends Component
 
         $juicio = Juicio::updateOrCreate(['id' => $this->selected_id], $datosJuicio);
 
+        $instanciaService = app(\App\Services\JuicioInstanciaService::class);
+        if ($eraNuevo) {
+            $instancia = $instanciaService->crearInicial($juicio, [
+                'tipo_instancia_codigo' => $requiereFiscalia ? 'PREPROCESAL_FISCAL' : 'PRIMERA_INSTANCIA',
+                'dependencia_id' => $this->unidad_id,
+                'estado_procesal_id' => $estadoSeguro,
+                'fecha_ingreso' => $this->fecha_inicio,
+            ]);
+        } else {
+            $datosInstancia = [
+                'dependencia_id' => $this->unidad_id,
+                'estado_procesal_id' => $estadoSeguro,
+            ];
+            if ($juicio->instancias()->count() <= 1) {
+                $nuevoTipo = \App\Models\TipoInstancia::porCodigo($requiereFiscalia ? 'PREPROCESAL_FISCAL' : 'PRIMERA_INSTANCIA');
+                if ($nuevoTipo) {
+                    $datosInstancia['tipo_instancia_id'] = $nuevoTipo->id;
+                }
+            }
+            $instancia = $instanciaService->actualizarInstanciaActual($juicio, $datosInstancia);
+        }
+
+        $juicio->refresh();
+        $juicio->load('instanciaActual');
+        $instanciaId = $instancia?->id ?: $juicio->instanciaActual?->id;
+
         // Al crear: el patrocinador es el abogado elegido o el propio creador
         // solo si es Abogado. Un Asistente guarda la carátula como borrador.
         if ($eraNuevo) {
             if ($idAb && !$juicio->abogados()->where('user_id', $idAb)->exists()) {
-                $juicio->abogados()->attach($idAb, ['rol_en_juicio' => 'Abogado Patrocinador']);
+                $juicio->abogados()->attach($idAb, ['rol_en_juicio' => 'Abogado Patrocinador', 'juicio_instancia_id' => $instanciaId]);
                 $juicio->abogado_representante_id = $idAb;
                 $juicio->saveQuietly();
                 \App\Services\Notificador::enviar(\App\Services\Notificador::sinActor([$idAb]), \App\Services\Notificador::payload(
@@ -970,6 +1278,7 @@ class Juicios extends Component
 
                 \App\Models\JuicioHistorialEstado::create([
                     'juicio_id'          => $juicio->id,
+                    'juicio_instancia_id' => $instanciaId,
                     'user_id'            => auth()->id(),
                     'estado_procesal_id' => $juicio->estado_procesal_id,
                     'tipo_movimiento'    => 'abogado_asignado',
@@ -987,6 +1296,7 @@ class Juicios extends Component
         //historial de auditoría
         \App\Models\JuicioHistorialEstado::create([
             'juicio_id'          => $juicio->id,
+            'juicio_instancia_id' => $instanciaId,
             'user_id'            => auth()->id(),
             'estado_procesal_id' => $juicio->estado_procesal_id,
             'tipo_movimiento'    => $this->editModeJuicio ? 'juicio_actualizado' : 'juicio_creado',
@@ -996,34 +1306,7 @@ class Juicios extends Component
         ]);
         // Mensaje dinámico según el modo
         // RE-HIDRATAR las propiedades para que la vista las vea actualizadas
-        $this->cod_satje = $juicio->cod_satje;
-        $this->fecha_inicio = \Carbon\Carbon::parse($juicio->fecha_inicio)->format('Y-m-d');
-        $this->prioridad = $juicio->prioridad;
-        $this->estado_procesal_id = $juicio->estado_procesal_id;
-        
-        // Sincronizar selectores jerárquicos
-        $this->unidad_id = $juicio->unidad_id;
-        $this->canton_id = $juicio->unidadJudicial->canton_id ?? null;
-        $this->provincia_id = $juicio->unidadJudicial->canton->provincia_id ?? null;
-        if($this->provincia_id) $this->cantones = \App\Models\Canton::where('provincia_id', $this->provincia_id)->orderBy('nombre', 'asc')->get();
-        if($this->canton_id) $this->unidades_judiciales = \App\Models\Unidad::where('canton_id', $this->canton_id)->orderBy('nombre', 'asc')->get();
-        $this->materias = $this->unidad_id
-            ? Materia::whereHas('unidades', fn ($q) => $q->where('unidads.id', $this->unidad_id))
-                ->orderBy('nombre', 'asc')
-                ->get()
-            : [];
-
-        $this->materia_id = $juicio->asunto->procedimiento->materia_id;
-        $this->procedimiento_id = $juicio->asunto->procedimiento_id;
-        $this->asunto_id = $juicio->asunto_id;
-        $this->estados_procesales = $this->materia_id
-            ? EstadoProcesal::whereHas('fase', fn ($q) => $q->where('materia_id', $this->materia_id))
-                ->orderBy('fase_id', 'asc')
-                ->orderBy('nombre', 'asc')
-                ->get()
-            : [];
-        if($this->materia_id) $this->procedimientos = Procedimiento::where('materia_id', $this->materia_id)->orderBy('nombre', 'asc')->get();
-        if($this->procedimiento_id) $this->asuntos = Asunto::where('procedimiento_id', $this->procedimiento_id)->orderBy('nombre', 'asc')->get();
+        $this->sincronizarCamposDesdeJuicio($juicio);
 
          $this->editModeJuicio = true;
 
@@ -1036,16 +1319,81 @@ class Juicios extends Component
         //$this->tab = 'ficha'; // avanzar a Ficha
     }
 
+    private function sincronizarCamposDesdeJuicio(Juicio $juicio): void
+    {
+        $juicio->loadMissing([
+            'asunto.procedimiento.tipoAccion',
+            'unidadJudicial.canton.provincia',
+            'instanciaActual.dependencia.canton.provincia',
+            'instanciaActual.estadoProcesal',
+        ]);
+
+        $instancia = $juicio->instanciaActual;
+        $dependencia = $instancia?->dependencia ?: $juicio->unidadJudicial;
+        $dependenciaId = $instancia?->dependencia_id ?: $juicio->unidad_id;
+
+        $this->cod_satje = $juicio->cod_satje;
+        $this->numero_expediente_fiscal = $juicio->numero_expediente_fiscal;
+        $this->fecha_inicio = $juicio->fecha_inicio ? \Carbon\Carbon::parse($juicio->fecha_inicio)->format('Y-m-d') : null;
+        $this->prioridad = $juicio->prioridad;
+        $this->estado_procesal_id = $instancia?->estado_procesal_id ?: $juicio->estado_procesal_id;
+        $this->unidad_id = $dependenciaId;
+        $this->canton_id = $dependencia?->canton_id;
+        $this->provincia_id = $dependencia?->canton?->provincia_id;
+        $this->tipos_accion = \App\Models\TipoAccion::where('activo', true)->orderBy('orden')->orderBy('nombre')->get();
+
+        $procedimiento = optional($juicio->asunto)->procedimiento;
+        $this->tipo_accion_id = $procedimiento->tipo_accion_id ?? null;
+        $this->materia_id = $procedimiento->materia_id ?? null;
+        $this->procedimiento_id = optional($juicio->asunto)->procedimiento_id;
+        $this->asunto_id = $juicio->asunto_id;
+
+        if ($this->provincia_id) {
+            $this->cantones = \App\Models\Canton::where('provincia_id', $this->provincia_id)->orderBy('nombre', 'asc')->get();
+        }
+        if ($this->canton_id) {
+            $this->cargarDependenciasPorCanton($this->canton_id);
+        }
+
+        $this->materias = $this->materia_id
+            ? ($this->unidad_id
+                ? collect($this->cargarMateriasPorDependencia($this->unidad_id))
+                : Materia::whereKey($this->materia_id)->get())
+            : [];
+        if ($this->materia_id && $this->materias->isEmpty()) {
+            $this->materias = Materia::whereKey($this->materia_id)->get();
+        }
+
+        $this->cargarProcedimientosPorMateria($this->materia_id, $this->tipo_accion_id);
+        $this->cargarEstadosProcesales($this->materia_id, $this->tipo_accion_id, $this->tipoInstanciaParaFormulario());
+        $this->asuntos = $this->procedimiento_id
+            ? Asunto::where('procedimiento_id', $this->procedimiento_id)->orderBy('nombre', 'asc')->get()
+            : [];
+    }
+
     private function guardarCambiosCaratulaBloqueada($juicio, $puedeEstado, $puedePrioridad)
     {
         $reglas = [];
         if ($puedeEstado) {
             $materiaId = $this->materia_id ?: ($juicio->asunto->procedimiento->materia_id ?? null);
+            $tipoAccionId = $this->tipo_accion_id ?: optional(optional($juicio->asunto)->procedimiento)->tipo_accion_id;
+            $tipoInstanciaId = $juicio->instanciaActual?->tipo_instancia_id;
             $reglas['estado_procesal_id'] = [
                 'required',
                 Rule::exists('estados_procesales', 'id')->whereIn(
                     'fase_id',
-                    \App\Models\Fase::where('materia_id', $materiaId)->pluck('id')
+                    \App\Models\Fase::where('materia_id', $materiaId)
+                        ->when($tipoAccionId, function ($q) use ($tipoAccionId) {
+                            $q->where(function ($qr) use ($tipoAccionId) {
+                                $qr->whereNull('tipo_accion_id')->orWhere('tipo_accion_id', $tipoAccionId);
+                            });
+                        })
+                        ->when($tipoInstanciaId, function ($q) use ($tipoInstanciaId) {
+                            $q->where(function ($qr) use ($tipoInstanciaId) {
+                                $qr->whereNull('tipo_instancia_id')->orWhere('tipo_instancia_id', $tipoInstanciaId);
+                            });
+                        })
+                        ->pluck('id')
                 ),
             ];
         }
@@ -1077,6 +1425,10 @@ class Juicios extends Component
         }
 
         $juicio->update($cambios);
+        $instanciaActual = $juicio->instanciaActual;
+        if (isset($cambios['estado_procesal_id']) && $instanciaActual) {
+            $instanciaActual->update(['estado_procesal_id' => $cambios['estado_procesal_id']]);
+        }
         $juicio->load('estadoProcesal');
         $this->cargarJuicioMaestro($juicio->id, true);
         $this->estado_procesal_id = $juicio->estado_procesal_id;
@@ -1092,6 +1444,7 @@ class Juicios extends Component
 
         \App\Models\JuicioHistorialEstado::create([
             'juicio_id' => $juicio->id,
+            'juicio_instancia_id' => $instanciaActual?->id,
             'user_id' => auth()->id(),
             'estado_procesal_id' => $juicio->estado_procesal_id,
             'tipo_movimiento' => 'caratula_actualizada',
@@ -1219,37 +1572,10 @@ class Juicios extends Component
             return;
         }
         $juicio = $this->juicio;
-                $this->selected_id = $juicio->id;
-        $this->cod_satje = $juicio->cod_satje;
-        $this->asunto_id = $juicio->asunto_id;
-        $this->estado_procesal_id = $juicio->estado_procesal_id;
-        $this->doc_estado_procesal_id = $juicio->estado_procesal_id;
+        $this->selected_id = $juicio->id;
+        $this->sincronizarCamposDesdeJuicio($juicio);
+        $this->doc_estado_procesal_id = $this->estado_procesal_id;
         $this->firmante_user_id = $juicio->abogado_representante_id ?: null;
-        $this->fecha_inicio = Carbon::parse($juicio->fecha_inicio)->format('Y-m-d');
-        $this->prioridad = $juicio->prioridad;
-        
-        $this->unidad_id = $juicio->unidad_id;
-        $this->canton_id = $juicio->unidadJudicial->canton_id ?? null;
-        $this->provincia_id = $juicio->unidadJudicial->canton->provincia_id ?? null;
-        if($this->provincia_id) $this->cantones = \App\Models\Canton::where('provincia_id', $this->provincia_id)->orderBy('nombre', 'asc')->get();
-        if($this->canton_id) $this->unidades_judiciales = \App\Models\Unidad::where('canton_id', $this->canton_id)->orderBy('nombre', 'asc')->get();
-        $this->materias = $this->unidad_id
-            ? Materia::whereHas('unidades', fn ($q) => $q->where('unidads.id', $this->unidad_id))
-                ->orderBy('nombre', 'asc')
-                ->get()
-            : [];
-
-        $this->materia_id = $juicio->asunto->procedimiento->materia_id;
-       $this->procedimientos = Procedimiento::where('materia_id', $this->materia_id)->orderBy('nombre', 'asc')->get();
-        $this->procedimiento_id = $juicio->asunto->procedimiento_id;
-        $this->asuntos = Asunto::where('procedimiento_id', $this->procedimiento_id)->orderBy('nombre', 'asc')->get();
-        $this->asunto_id = $juicio->asunto_id;
-        $this->estados_procesales = $this->materia_id
-            ? EstadoProcesal::whereHas('fase', fn ($q) => $q->where('materia_id', $this->materia_id))
-                ->orderBy('fase_id', 'asc')
-                ->orderBy('nombre', 'asc')
-                ->get()
-            : [];
         $this->editModeJuicio = true;
          $this->action = 'Editar';       
         $this->form = true;
@@ -1367,33 +1693,37 @@ public function editParticipanteEnJuicio(){
        $juicio = $this->cargarJuicioMaestro();
        if (!$juicio) return $textoHtml;
 
-       $juicio->loadMissing(['actores.canton', 'demandados.canton', 'funcionarios', 'estadoProcesal.fase']);
+       $juicio->loadMissing(['actores.canton', 'demandados.canton', 'estadoProcesal.fase', 'instanciaActual.dependencia.canton.provincia', 'instanciaActual.funcionarios']);
 
-       $juez = $juicio->funcionarios->first(function($f) {
-           return strtolower($f->pivot->rol_en_juicio) === 'juez ponente'
+       $funcionarios = optional($juicio->instanciaActual)->funcionarios ?? collect();
+       $dependencia = optional($juicio->instanciaActual)->dependencia ?: $juicio->unidadJudicial;
+
+       $juez = $funcionarios->first(function($f) {
+           return strtolower($f->pivot->rol ?? '') === 'juez ponente'
                || strtolower($f->cargo) === 'juez';
        })?->nombre ?? '';
 
-       $secretario = $juicio->funcionarios->first(function($f) {
-           return strtolower($f->pivot->rol_en_juicio) === 'secretario'
+       $secretario = $funcionarios->first(function($f) {
+           return strtolower($f->pivot->rol ?? '') === 'secretario'
                || strtolower($f->cargo) === 'secretario';
        })?->nombre ?? '';
 
-       $todosFuncionarios = $juicio->funcionarios->map(function($f) {
-           return "{$f->nombre} ({$f->pivot->rol_en_juicio})";
+       $todosFuncionarios = $funcionarios->map(function($f) {
+           return "{$f->nombre} ({$f->pivot->rol})";
        })->implode(', ');
 
        $abogados = $juicio->abogados->filter(fn($a) => str_contains(strtolower(trim($a->pivot->rol_en_juicio ?? '')), 'patrocinador'));
 
        $variables = [
-           'COD_SATJE' => $juicio->cod_satje ?? '',
+           'COD_SATJE' => $juicio->cod_satje ?? ($juicio->numero_expediente_fiscal ?? ''),
+           'EXPEDIENTE_FISCAL' => $juicio->numero_expediente_fiscal ?? '',
            'FECHA_INICIO' => $juicio->fecha_inicio ? \Carbon\Carbon::parse($juicio->fecha_inicio)->format('d/m/Y') : '',
            'MATERIA' => $juicio->asunto->procedimiento->materia->nombre ?? '',
            'PROCEDIMIENTO' => $juicio->asunto->procedimiento->nombre ?? '',
            'ASUNTO' => $juicio->asunto->nombre ?? '',
-           'UNIDAD_JUDICIAL' => $juicio->unidadJudicial->nombre ?? '',
-           'CIUDAD' => $juicio->unidadJudicial->canton->nombre ?? '',
-           'PROVINCIA' => $juicio->unidadJudicial->canton->provincia->nombre ?? '',
+           'UNIDAD_JUDICIAL' => $dependencia->nombre ?? '',
+           'CIUDAD' => $dependencia->canton->nombre ?? '',
+           'PROVINCIA' => $dependencia->canton->provincia->nombre ?? '',
            'ESTADO_PROCESAL' => $juicio->estadoProcesal->nombre ?? '',
            'FASE' => $juicio->estadoProcesal->fase->nombre ?? '',
            'PRIORIDAD' => $juicio->prioridad ?? '',
@@ -1477,6 +1807,7 @@ public function editParticipanteEnJuicio(){
     }
 
     $juicio = $this->cargarJuicioMaestro();
+    $instanciaId = optional($juicio->instanciaActual)->id;
     $firmante = $this->resolverFirmanteActividad($juicio);
     $firmanteData = $firmante ? [
         'firmante_user_id' => $firmante->id,
@@ -1516,6 +1847,7 @@ public function editParticipanteEnJuicio(){
             $this->noty('Actividad actualizada', 'noty', false);
             \App\Models\JuicioHistorialEstado::create([
                 'juicio_id'          => $this->selected_id,
+                'juicio_instancia_id' => $actividad->juicio_instancia_id ?: $instanciaId,
                 'user_id'            => auth()->id(),
                 'estado_procesal_id' => $actividad->estado_procesal_id ?: $this->estado_procesal_id,
                 'tipo_movimiento'    => 'actividad_editada',
@@ -1534,6 +1866,7 @@ public function editParticipanteEnJuicio(){
 
     $nuevaActividad = \App\Models\Actividad::create([
             'juicio_id' => $this->selected_id,
+            'juicio_instancia_id' => $instanciaId,
             'tipo_actividad_id' => $this->tipo_actividad_id,
             'user_id' => auth()->id(),
             'origen' => $this->origen,
@@ -1547,6 +1880,7 @@ public function editParticipanteEnJuicio(){
         $this->noty('Actividad registrada', 'noty', false);
         \App\Models\JuicioHistorialEstado::create([
         'juicio_id'          => $this->selected_id,
+        'juicio_instancia_id' => $instanciaId,
         'user_id'            => auth()->id(),
         'estado_procesal_id' => $nuevaActividad->estado_procesal_id ?: $this->estado_procesal_id,
         'tipo_movimiento'    => 'actividad_creada',
@@ -1664,7 +1998,9 @@ public function editParticipanteEnJuicio(){
                     'aud_archivo.max'   => 'El archivo no debe superar los 10 MB.',
                 ]);
    
-  
+    $juicio = $this->cargarJuicioMaestro();
+    $instanciaId = optional(optional($juicio)->instanciaActual)->id;
+
     if ($this->editModeAudiencia) {
         // MODO EDICIÓN
         $audEdit = \App\Models\Audiencia::where('id', $this->audiencia_id)->where('juicio_id', $this->selected_id)->first();
@@ -1679,6 +2015,7 @@ public function editParticipanteEnJuicio(){
         $this->noty('Audiencia actualizada correctamente.', 'noty', false);
         \App\Models\JuicioHistorialEstado::create([
             'juicio_id'          => $this->selected_id,
+            'juicio_instancia_id' => $audEdit->juicio_instancia_id ?: $instanciaId,
             'user_id'            => auth()->id(),
             'estado_procesal_id' => $this->estado_procesal_id,
             'tipo_movimiento'    => 'audiencia_actualizada',
@@ -1691,6 +2028,7 @@ public function editParticipanteEnJuicio(){
         // dd($this->selected_id, $this->aud_fecha_hora, $this->aud_tipo_audiencia, $this->aud_sala_enlace, $this->aud_estado, $this->aud_acta_resumen);
             $nuevaAudiencia = \App\Models\Audiencia::create([
             'juicio_id'       => $this->selected_id,
+            'juicio_instancia_id' => $instanciaId,
             'fecha_hora'      => $this->aud_fecha_hora,
             'tipo_audiencia'  => $this->aud_tipo_audiencia,
             'sala_enlace'     => $this->aud_sala_enlace,
@@ -1700,6 +2038,7 @@ public function editParticipanteEnJuicio(){
         $this->noty('Audiencia registrada correctamente.', 'noty', false);
       \App\Models\JuicioHistorialEstado::create([
             'juicio_id'          => $this->selected_id,
+            'juicio_instancia_id' => $instanciaId,
             'user_id'            => auth()->id(),
             'estado_procesal_id' => $this->estado_procesal_id,
             'tipo_movimiento'    => 'audiencia_programada',
@@ -1738,6 +2077,7 @@ public function editParticipanteEnJuicio(){
         $documentoActa = new \App\Models\Documento();
         $documentoActa->fill([
             'juicio_id' => $this->selected_id,
+            'juicio_instancia_id' => $instanciaId,
             'tipo_documento_id' => $tipoActa,
             'estado_procesal_id' => $this->estado_procesal_id,
             'origen_tipo' => 'Audiencia',
@@ -1758,6 +2098,7 @@ public function editParticipanteEnJuicio(){
         }
         \App\Models\JuicioHistorialEstado::create([
             'juicio_id'          => $this->selected_id,
+            'juicio_instancia_id' => $instanciaId,
             'user_id'            => auth()->id(),
             'estado_procesal_id' => $this->estado_procesal_id,
             'tipo_movimiento'    => $this->editModeAudiencia ? 'acta_resumen_actualizada' : 'acta_resumen_subida',
@@ -1874,11 +2215,16 @@ public function editParticipanteEnJuicio(){
         }
 
         $estadoDocumento = $this->doc_estado_procesal_id ?: $this->estado_procesal_id;
+        $instanciaId = optional(optional($this->cargarJuicioMaestro())->instanciaActual)->id;
 
         if ($this->doc_vinculo_tipo === 'actividad'
             && $this->doc_usar_etapa_actividad
             && $destino instanceof \App\Models\Actividad) {
             $estadoDocumento = $destino->estado_procesal_id ?: $this->estado_procesal_id;
+        }
+
+        if ($destino && !empty($destino->juicio_instancia_id)) {
+            $instanciaId = $destino->juicio_instancia_id;
         }
 
         $extension = strtolower($this->doc_archivo->getClientOriginalExtension());
@@ -1890,6 +2236,7 @@ public function editParticipanteEnJuicio(){
         $nuevoDoc = new \App\Models\Documento();
         $nuevoDoc->fill([
             'juicio_id' => $this->selected_id,
+            'juicio_instancia_id' => $instanciaId,
             'tipo_documento_id' => $this->doc_tipo_documento_id,
             'estado_procesal_id' => $estadoDocumento,
             'nombre' => $this->doc_nombre,
@@ -1912,6 +2259,7 @@ public function editParticipanteEnJuicio(){
 
         \App\Models\JuicioHistorialEstado::create([
             'juicio_id' => $this->selected_id,
+            'juicio_instancia_id' => $instanciaId,
             'user_id' => auth()->id(),
             'estado_procesal_id' => $this->estado_procesal_id,
             'tipo_movimiento' => 'documento_subido',
@@ -2090,6 +2438,13 @@ public function editParticipanteEnJuicio(){
     }
 
 
+    private function dependenciaActualId(): ?int
+    {
+        $juicio = $this->juicio ?: $this->cargarJuicioMaestro();
+        $id = optional(optional($juicio)->instanciaActual)->dependencia_id ?: $this->unidad_id;
+        return $id ? (int) $id : null;
+    }
+
     private function asignarFuncionarioAlJuicio(\App\Models\Funcionario $funcionario, string $rol): bool
     {
         $juicio = $this->cargarJuicioMaestro();
@@ -2098,15 +2453,25 @@ public function editParticipanteEnJuicio(){
             return false;
         }
 
-        if ($juicio->funcionarios()->where('funcionario_id', $funcionario->id)->exists()) {
-            $this->noty('Este funcionario ya está asignado al juicio.', 'noty', false);
+        $instancia = $juicio->instanciaActual;
+        if (!$instancia) {
+            $this->noty('Guarde la causa para crear su instancia inicial antes de asignar funcionarios.', 'noty', false, 'error');
             return false;
         }
 
-        $juicio->funcionarios()->attach($funcionario->id, ['rol_en_juicio' => $rol]);
+        if ($instancia->funcionarios()->where('funcionario_id', $funcionario->id)->exists()) {
+            $this->noty('Este funcionario ya está asignado en la instancia actual.', 'noty', false);
+            return false;
+        }
+
+        $instancia->funcionarios()->attach($funcionario->id, [
+            'rol' => $rol,
+            'es_ponente' => str_contains(mb_strtolower($rol), 'ponente'),
+        ]);
 
         \App\Models\JuicioHistorialEstado::create([
             'juicio_id' => $this->selected_id,
+            'juicio_instancia_id' => $instancia->id,
             'user_id' => auth()->id(),
             'estado_procesal_id' => $this->estado_procesal_id,
             'tipo_movimiento' => 'funcionario_asignado',
@@ -2116,7 +2481,7 @@ public function editParticipanteEnJuicio(){
         ]);
 
         if ($this->juicio) {
-            $this->juicio->load('funcionarios');
+            $this->juicio->load('instanciaActual.funcionarios', 'instancias.funcionarios');
         }
 
         return true;
@@ -2129,14 +2494,15 @@ public function editParticipanteEnJuicio(){
             return;
         }
         if (!$this->usuarioPuedeTramitar()) return;
-        if (!$this->unidad_id) {
-            $this->noty('Seleccione y guarde la Unidad Judicial antes de crear un funcionario.', 'noty', false, 'error');
+        $dependenciaId = $this->dependenciaActualId();
+        if (!$dependenciaId) {
+            $this->noty('Seleccione y guarde la dependencia antes de crear un funcionario.', 'noty', false, 'error');
             return;
         }
 
         $this->resetValidation();
         $this->reset(['qf_nombre', 'qf_cargo', 'qf_telefono', 'qf_email', 'qf_rol_en_juicio']);
-        $this->qf_unidad_nombre = \App\Models\Unidad::whereKey($this->unidad_id)->value('nombre') ?? '';
+        $this->qf_unidad_nombre = \App\Models\Unidad::whereKey($dependenciaId)->value('nombre') ?? '';
         $this->showQuickFuncionario = true;
     }
 
@@ -2150,6 +2516,7 @@ public function editParticipanteEnJuicio(){
     {
         $mapa = [
             'Juez' => 'Juez Ponente',
+            'Fiscal' => 'Fiscal',
             'Secretario' => 'Secretario',
             'Ayudante' => 'Ayudante Judicial',
             'Citador' => 'Citador',
@@ -2168,14 +2535,15 @@ public function editParticipanteEnJuicio(){
         }
         if (!$this->usuarioPuedeTramitar()) return;
         if (!$this->exigirBaseProcesal()) return;
-        if (!$this->unidad_id) {
-            $this->noty('Seleccione y guarde la Unidad Judicial antes de crear un funcionario.', 'noty', false, 'error');
+        $dependenciaId = $this->dependenciaActualId();
+        if (!$dependenciaId) {
+            $this->noty('Seleccione y guarde la dependencia antes de crear un funcionario.', 'noty', false, 'error');
             return;
         }
 
         $this->validate([
             'qf_nombre' => 'required|min:3|max:50|unique:funcionarios,nombre',
-            'qf_cargo' => 'required|in:Juez,Secretario,Ayudante,Citador,Otro',
+            'qf_cargo' => 'required|in:Juez,Fiscal,Secretario,Ayudante,Citador,Otro',
             'qf_telefono' => 'nullable|string|max:20',
             'qf_email' => 'nullable|email|max:255|unique:funcionarios,email',
             'qf_rol_en_juicio' => 'required|string|max:100',
@@ -2196,7 +2564,7 @@ public function editParticipanteEnJuicio(){
                 'telefono' => $this->qf_telefono ?: null,
                 'email' => $this->qf_email ?: null,
             ]);
-            $funcionario->unidades()->sync([$this->unidad_id]);
+            $funcionario->unidades()->sync([$dependenciaId]);
 
             if (!$this->asignarFuncionarioAlJuicio($funcionario, $this->qf_rol_en_juicio)) {
                 return;
@@ -2216,7 +2584,8 @@ public function editParticipanteEnJuicio(){
     $this->funcionario_id = null; //reseteamos el id del funcionario seleccionado
     $this->showFuncionarioDropdown  = true; 
     // 1. Validar por seguridad en el backend que exista una unidad seleccionada
-    if (!$this->unidad_id) {
+    $dependenciaId = $this->dependenciaActualId();
+    if (!$dependenciaId) {
         $this->funcionarios_list = [];
         return;
     }
@@ -2225,9 +2594,9 @@ public function editParticipanteEnJuicio(){
                     $q->where('nombre', 'like', "%$value%")
                       ->orWhere('cargo', 'like', "%$value%");
                 })
-             // 2. Aquí está la magia: Filtramos solo los funcionarios de esta unidad
-              ->whereHas('unidades', function($query) {
-                $query->where('unidad_id', $this->unidad_id); // $this->unidad_id viene de la pestaña carátula
+             // 2. Filtramos solo los funcionarios de la dependencia actual
+              ->whereHas('unidades', function($query) use ($dependenciaId) {
+                $query->where('unidad_id', $dependenciaId);
             })
             ->orderBy('nombre','asc')
             ->limit(5)
@@ -2243,7 +2612,7 @@ public function editParticipanteEnJuicio(){
     public function selectFuncionario($id, $name, $cargo = null){
         $this->funcionario_id = $id;
         $this->searchFuncionario = $name;
-        $mapa = ['Juez' => 'Juez Ponente', 'Secretario' => 'Secretario', 'Ayudante' => 'Ayudante Judicial', 'Citador' => 'Citador'];
+        $mapa = ['Juez' => 'Juez Ponente', 'Fiscal' => 'Fiscal', 'Secretario' => 'Secretario', 'Ayudante' => 'Ayudante Judicial', 'Citador' => 'Citador'];
         if ($cargo && isset($mapa[trim($cargo)])) {
             $this->rol_en_juicio = $mapa[trim($cargo)];
         }
@@ -2288,16 +2657,19 @@ public function editParticipanteEnJuicio(){
         if (!$this->selected_id || $this->selected_id <= 0) return;
         $juicio = $this->cargarJuicioMaestro();
         if (!$juicio) { $this->noty('No tiene permiso para ver este juicio.', 'noty', false); return; }
-        $juicio->funcionarios()->detach($funcionarioId);
-        if ($this->juicio) $this->juicio->load('funcionarios');
+        $instancia = $juicio->instanciaActual;
+        if (!$instancia) { $this->noty('No hay instancia activa.', 'noty', false, 'error'); return; }
+        $instancia->funcionarios()->detach($funcionarioId);
+        if ($this->juicio) $this->juicio->load('instanciaActual.funcionarios', 'instancias.funcionarios');
         \App\Models\JuicioHistorialEstado::create([
         'juicio_id'          => $this->selected_id,
+        'juicio_instancia_id' => $instancia->id,
         'user_id'            => auth()->id(),
         'estado_procesal_id' => $this->estado_procesal_id,
         'tipo_movimiento'    => 'funcionario_removido',
         'referencia_tipo'    => 'Funcionario',
         'referencia_id'      => $funcionarioId,
-        'descripcion'        => 'Se removió un funcionario asignado al juicio.',
+        'descripcion'        => 'Se removió un funcionario asignado a la instancia actual.',
     ]);
         $this->noty('Funcionario removido del juicio.', 'noty', false);
     }
@@ -2642,8 +3014,189 @@ public function descargarPdf(Audiencia $audiencia)
     }
 
 
-    // para el roadmap de estados procesales del juicio
-        public function openRoadmap($id) {
+    private function cargarCatalogosInstancia(): void
+    {
+        $this->inst_tipos_instancia = \App\Models\TipoInstancia::where('activo', true)->orderBy('orden')->get();
+        $this->inst_tipos_recurso = \App\Models\TipoRecurso::where('activo', true)->orderBy('nombre')->get();
+    }
+
+    private function cargarDependenciasInstancia($tipoInstanciaId): void
+    {
+        $tipo = $tipoInstanciaId ? \App\Models\TipoInstancia::find($tipoInstanciaId) : null;
+        $permitidos = $tipo?->tiposDependenciaPermitidos() ?? [];
+
+        $query = \App\Models\Unidad::where('activo', true);
+        if (!empty($permitidos)) {
+            $query->whereIn('tipo', $permitidos);
+        }
+
+        $this->inst_dependencias = $query->orderBy('tipo')->orderBy('nombre', 'asc')->get();
+    }
+
+    private function cargarEstadosInstancia($tipoInstanciaId): void
+    {
+        if (!$this->juicio) {
+            $this->inst_estados = [];
+            return;
+        }
+
+        $procedimiento = optional(optional($this->juicio->asunto)->procedimiento);
+        $materiaId = $procedimiento->materia_id ?? null;
+        $tipoAccionId = $procedimiento->tipo_accion_id ?? null;
+
+        if (!$materiaId) {
+            $this->inst_estados = [];
+            return;
+        }
+
+        $this->inst_estados = EstadoProcesal::whereHas('fase', function ($q) use ($materiaId, $tipoAccionId, $tipoInstanciaId) {
+            $q->where('materia_id', $materiaId);
+            if ($tipoAccionId) {
+                $q->where(function ($qr) use ($tipoAccionId) {
+                    $qr->whereNull('tipo_accion_id')->orWhere('tipo_accion_id', $tipoAccionId);
+                });
+            }
+            if ($tipoInstanciaId) {
+                $q->where(function ($qr) use ($tipoInstanciaId) {
+                    $qr->whereNull('tipo_instancia_id')->orWhere('tipo_instancia_id', $tipoInstanciaId);
+                });
+            }
+        })->with('fase')->orderBy('fase_id')->orderBy('nombre')->get();
+    }
+
+    public function abrirInstanciaModal()
+    {
+        if (!$this->selected_id || !$this->juicio) {
+            $this->noty('Debe guardar la causa primero.', 'noty', false, 'error');
+            return;
+        }
+        if (!$this->puedeGestionarInstancias($this->juicio)) {
+            $this->noty('No tiene permiso para gestionar instancias de esta causa.', 'noty', false, 'error');
+            return;
+        }
+
+        $this->resetValidation();
+        $this->reset([
+            'inst_tipo_instancia_id', 'inst_tipo_recurso_id', 'inst_recurrente',
+            'inst_dependencia_id', 'inst_estado_procesal_id', 'inst_fecha_ingreso',
+            'inst_numero_proceso_judicial', 'inst_observaciones',
+        ]);
+
+        $this->cargarCatalogosInstancia();
+        $actual = optional($this->juicio->instanciaActual)->tipoInstancia?->codigo;
+        $defaultCode = match ($actual) {
+            'PREPROCESAL_FISCAL' => 'PRIMERA_INSTANCIA',
+            'PRIMERA_INSTANCIA' => 'SEGUNDA_INSTANCIA',
+            'SEGUNDA_INSTANCIA' => 'CASACION',
+            default => 'PRIMERA_INSTANCIA',
+        };
+        $default = $this->inst_tipos_instancia->firstWhere('codigo', $defaultCode)
+            ?: $this->inst_tipos_instancia->first();
+        $this->inst_tipo_instancia_id = $default?->id;
+        $this->inst_fecha_ingreso = now()->toDateString();
+        $this->cargarDependenciasInstancia($this->inst_tipo_instancia_id);
+        $this->cargarEstadosInstancia($this->inst_tipo_instancia_id);
+        $this->inst_estado_procesal_id = $this->inst_estados->first()?->id;
+        $this->inst_tipo_recurso_id = $this->inst_tipos_recurso
+            ->firstWhere('codigo', $defaultCode === 'SEGUNDA_INSTANCIA' ? 'APELACION' : ($defaultCode === 'CASACION' ? 'CASACION' : ''))
+            ?->id;
+        $this->tab = 'instancias';
+        $this->showInstanciaModal = true;
+    }
+
+    public function updatedInstTipoInstanciaId($value)
+    {
+        $this->inst_dependencia_id = null;
+        $this->inst_estado_procesal_id = null;
+        $this->cargarDependenciasInstancia($value);
+        $this->cargarEstadosInstancia($value);
+    }
+
+    public function cerrarInstanciaModal()
+    {
+        $this->showInstanciaModal = false;
+        $this->resetValidation();
+    }
+
+    public function saveInstancia()
+    {
+        if (!$this->juicio || !$this->selected_id) {
+            $this->noty('Seleccione una causa primero.', 'noty', false, 'error');
+            return;
+        }
+        if (!$this->puedeGestionarInstancias($this->juicio)) {
+            $this->noty('No tiene permiso para gestionar instancias de esta causa.', 'noty', false, 'error');
+            return;
+        }
+
+        $this->validate([
+            'inst_tipo_instancia_id' => 'required|exists:tipos_instancia,id',
+            'inst_tipo_recurso_id' => 'nullable|exists:tipos_recurso,id',
+            'inst_recurrente' => 'nullable|string|max:40',
+            'inst_dependencia_id' => 'required|exists:dependencias,id',
+            'inst_estado_procesal_id' => 'required|exists:estados_procesales,id',
+            'inst_fecha_ingreso' => 'required|date',
+            'inst_numero_proceso_judicial' => 'nullable|string|max:255',
+            'inst_observaciones' => 'nullable|string|max:1000',
+        ], [
+            'inst_tipo_instancia_id.required' => 'Seleccione el tipo de instancia.',
+            'inst_dependencia_id.required' => 'Seleccione la dependencia.',
+            'inst_estado_procesal_id.required' => 'Seleccione el estado procesal inicial.',
+            'inst_fecha_ingreso.required' => 'Indique la fecha de ingreso.',
+        ]);
+
+        $tipo = \App\Models\TipoInstancia::find($this->inst_tipo_instancia_id);
+        $procedimiento = optional(optional($this->juicio->asunto)->procedimiento);
+        $estadoValido = \App\Models\EstadoProcesal::whereKey($this->inst_estado_procesal_id)
+            ->whereHas('fase', function ($q) use ($procedimiento, $tipo) {
+                $q->where('materia_id', $procedimiento->materia_id ?? null);
+                if (!empty($procedimiento->tipo_accion_id)) {
+                    $accionId = $procedimiento->tipo_accion_id;
+                    $q->where(function ($qr) use ($accionId) {
+                        $qr->whereNull('tipo_accion_id')->orWhere('tipo_accion_id', $accionId);
+                    });
+                }
+                if ($tipo) {
+                    $q->where(function ($qr) use ($tipo) {
+                        $qr->whereNull('tipo_instancia_id')->orWhere('tipo_instancia_id', $tipo->id);
+                    });
+                }
+            })->exists();
+
+        if (!$estadoValido) {
+            $this->addError('inst_estado_procesal_id', 'El estado procesal no corresponde a la materia, acción o tipo de instancia seleccionado.');
+            return;
+        }
+
+        if ($tipo && !$tipo->esPreprocesal() && empty($this->juicio->cod_satje) && empty($this->inst_numero_proceso_judicial)) {
+            $this->addError('inst_numero_proceso_judicial', 'Al pasar a sede judicial debe registrar el número de proceso judicial/SATJE.');
+            return;
+        }
+
+        try {
+            $instancia = app(\App\Services\JuicioInstanciaService::class)->abrirNueva($this->juicio, [
+                'tipo_instancia_id' => $this->inst_tipo_instancia_id,
+                'tipo_recurso_id' => $this->inst_tipo_recurso_id ?: null,
+                'recurrente' => $this->inst_recurrente ?: null,
+                'dependencia_id' => $this->inst_dependencia_id,
+                'estado_procesal_id' => $this->inst_estado_procesal_id,
+                'fecha_ingreso' => $this->inst_fecha_ingreso,
+                'numero_proceso_judicial' => $this->inst_numero_proceso_judicial,
+                'observaciones' => $this->inst_observaciones,
+            ], auth()->id());
+
+            $this->showInstanciaModal = false;
+            $this->cargarJuicioMaestro($this->selected_id, true);
+            $this->sincronizarCamposDesdeJuicio($this->cargarJuicioMaestro($this->selected_id, true));
+            $this->tab = 'instancias';
+            $this->noty('Instancia registrada. La instancia anterior quedó conservada en el historial.', 'noty', false);
+        } catch (\Throwable $e) {
+            \Log::error('[INSTANCIA] ' . $e->getMessage());
+            $this->noty($e->getMessage(), 'noty', false, 'error');
+        }
+    }
+
+    public function openRoadmap($id) {
         // Cargamos el juicio con su estado actual
         //dd($id);
         // Visibilidad: no-admin solo su juicio asignado

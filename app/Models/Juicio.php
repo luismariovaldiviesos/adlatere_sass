@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class Juicio extends Model
 {
     use HasFactory, SoftDeletes;
-    protected $fillable = ['cod_satje', 'asunto_id','estado_procesal_id', 'fecha_inicio', 'prioridad', 'unidad_id', 'abogado_representante_id', 'sujetos_fijados_at', 'base_confirmada_at', 'base_confirmada_por', 'created_by'];
+    protected $fillable = ['cod_satje', 'numero_expediente_fiscal', 'asunto_id','estado_procesal_id', 'fecha_inicio', 'prioridad', 'unidad_id', 'abogado_representante_id', 'sujetos_fijados_at', 'base_confirmada_at', 'base_confirmada_por', 'created_by'];
 
     protected $casts = [
         'ultima_actividad_at' => 'datetime',
@@ -67,39 +67,44 @@ class Juicio extends Model
         return ['color' => $nivel, 'dias' => $dias, 'hex' => $hex, 'texto' => $texto];
     }
 
-    public static function rules($id){
-       if($id <=0 ){
-            return [
-               'cod_satje' => 'required|unique:juicios',
-                'asunto_id' => 'required|exists:asuntos,id',
-                'unidad_id' => 'required|exists:unidads,id',
-                'estado_procesal_id' => 'required|exists:estados_procesales,id',
-                'fecha_inicio' => 'required|date',
-                
-            ];
+    public static function rules($id, bool $requiereFiscalia = false){
+        $ignorar = $id > 0 ? $id : null;
+
+        $codigoUnico = \Illuminate\Validation\Rule::unique('juicios', 'cod_satje');
+        $fiscalUnico = \Illuminate\Validation\Rule::unique('juicios', 'numero_expediente_fiscal');
+        if ($ignorar) {
+            $codigoUnico->ignore($ignorar);
+            $fiscalUnico->ignore($ignorar);
         }
 
-        else{
-            return [
-                'cod_satje' => "required|unique:juicios,cod_satje,{$id}",
-                'asunto_id' => "required|exists:asuntos,id",
-                'unidad_id' => "required|exists:unidads,id",
-                'estado_procesal_id' => "required|exists:estados_procesales,id",
-                'fecha_inicio' => 'required|date',
-                'prioridad' => 'required|in:Baja,Media,Alta,Urgente'
-            ];
-
-        }
+        return [
+            'cod_satje' => [
+                $requiereFiscalia ? 'nullable' : 'required',
+                'string',
+                'max:255',
+                $codigoUnico,
+            ],
+            'numero_expediente_fiscal' => [
+                $requiereFiscalia ? 'required' : 'nullable',
+                'string',
+                'max:120',
+                $fiscalUnico,
+            ],
+            'asunto_id' => 'required|exists:asuntos,id',
+            'estado_procesal_id' => 'required|exists:estados_procesales,id',
+            'fecha_inicio' => 'required|date',
+            'prioridad' => 'required|in:Baja,Media,Alta,Urgente',
+        ];
     }
 
     public static function messages(){
         return [
-            'cod_satje.required' => 'El código SATJE es obligatorio.',
-            'cod_satje.unique' => 'El código SATJE ya existe. Por favor, ingrese uno diferente.',
+            'cod_satje.required' => 'El número de proceso judicial/SATJE es obligatorio para este tipo de causa.',
+            'cod_satje.unique' => 'El número de proceso judicial ya existe. Ingrese uno diferente.',
+            'numero_expediente_fiscal.required' => 'El número de expediente fiscal (NDD) es obligatorio para acción penal pública.',
+            'numero_expediente_fiscal.unique' => 'El número de expediente fiscal ya existe.',
             'asunto_id.required' => 'El asunto es obligatorio.',
             'asunto_id.exists' => 'El asunto seleccionado no es válido.',
-            'unidad_id.required' => 'La Unidad Judicial es obligatoria.',
-            'unidad_id.exists' => 'La Unidad Judicial seleccionada no es válida.',
             'estado_procesal_id.required' => 'El estado procesal es obligatorio.',
             'estado_procesal_id.exists' => 'El estado procesal seleccionado no es válido.',
             'fecha_inicio.required' => 'La fecha de inicio es obligatoria.',
@@ -107,6 +112,18 @@ class Juicio extends Model
             'prioridad.required' => 'La prioridad es obligatoria.',
             'prioridad.in' => 'La prioridad debe ser una de las siguientes: Baja, Media, Alta, Urgente.'
         ];
+    }
+
+    public function instancias(){
+        return $this->hasMany(JuicioInstancia::class)->orderBy('secuencia');
+    }
+
+    public function instanciaActual(){
+        return $this->hasOne(JuicioInstancia::class)->where('es_actual', true)->orderByDesc('secuencia');
+    }
+
+    public function instanciaInicial(){
+        return $this->hasOne(JuicioInstancia::class)->orderBy('secuencia');
     }
 
     public function asunto(){

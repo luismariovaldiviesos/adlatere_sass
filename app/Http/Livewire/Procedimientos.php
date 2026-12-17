@@ -11,7 +11,7 @@ class Procedimientos extends Component
 {
     use WithPagination;
 
-     public $nombre = '', $materia_id, $procedimiento,  $selected_id = 0, $materia="";
+     public $nombre = '', $materia_id, $tipo_accion_id = null, $procedimiento,  $selected_id = 0, $materia="";
     public $action = 'Listado', $componentName = 'Listado de Procedimientos ', $search, $form = false;
     private $pagination = 20;
     protected $paginationTheme = 'tailwind';
@@ -20,7 +20,8 @@ class Procedimientos extends Component
     {
         // 1. Consulta base con Join y conteo de expedientes vinculados
         $query = Procedimiento::join('materias as m', 'm.id', 'procedimientos.materia_id')
-            ->select('procedimientos.*', 'm.nombre as materia')
+            ->leftJoin('tipos_accion as ta', 'ta.id', 'procedimientos.tipo_accion_id')
+            ->select('procedimientos.*', 'm.nombre as materia', 'ta.nombre as tipo_accion')
             ->withCount('asuntos'); // Asumiendo que la relación en el modelo es 'procesos'
             //->orderBy('procedimientos.nombre', 'asc');
 
@@ -39,6 +40,7 @@ class Procedimientos extends Component
         return view('livewire.procedimientos.component', [
             'procedimientos' => $info,
             'materias' => Materia::orderBy('nombre', 'asc')->get(),
+            'tipos_accion' => \App\Models\TipoAccion::with('materia')->where('activo', true)->orderBy('materia_id')->orderBy('orden')->get(),
         ])->layout('layouts.theme.app');
     }
 
@@ -47,6 +49,11 @@ class Procedimientos extends Component
         'resetUI',
         'Destroy'
     ];
+
+    public function updatedMateriaId($value)
+    {
+        $this->tipo_accion_id = null;
+    }
 
     public function updatedForm()
     {
@@ -83,7 +90,7 @@ class Procedimientos extends Component
         // regresar a la página inicial del componente
         $this->resetPage();
         // regresar propiedades a su valor por defecto
-        $this->reset('nombre', 'materia_id', 'selected_id', 'search', 'action', 'componentName', 'form','procedimiento');
+        $this->reset('nombre', 'materia_id', 'tipo_accion_id', 'selected_id', 'search', 'action', 'componentName', 'form','procedimiento');
     }
 
        public function Edit(Procedimiento $procedimiento)
@@ -91,6 +98,7 @@ class Procedimientos extends Component
         $this->selected_id = $procedimiento->id;
         $this->nombre = $procedimiento->nombre;
         $this->materia_id =  $procedimiento->materia_id;
+        $this->tipo_accion_id = $procedimiento->tipo_accion_id;
         $this->action = 'Editar';
         $this->form = true;
 
@@ -100,13 +108,14 @@ class Procedimientos extends Component
     {
         sleep(1);
 
-        $this->validate(Procedimiento::rules($this->selected_id, $this->materia_id), Procedimiento::$messages);
+        $this->validate(Procedimiento::rules($this->selected_id, $this->materia_id, $this->tipo_accion_id), Procedimiento::$messages);
 
         $procedimiento = Procedimiento::updateOrCreate(
             ['id' => $this->selected_id],
             [
                 'nombre' => $this->nombre,
-                'materia_id' => $this->materia_id
+                'materia_id' => $this->materia_id,
+                'tipo_accion_id' => $this->tipo_accion_id ?: null,
             ]
         );
 

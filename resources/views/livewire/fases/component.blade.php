@@ -23,6 +23,7 @@
                                     <th class="border-b-2 dark:border-dark-5 whitespace-nowrap" >ID</th>
                                     <th class="border-b-2 dark:border-dark-5 whitespace-nowrap" >FASE</th>
                                     <th class="border-b-2 dark:border-dark-5 whitespace-nowrap" >MATERIA</th>
+                                    <th class="border-b-2 dark:border-dark-5 whitespace-nowrap" >ACCIÓN / INSTANCIA</th>
                                     <th class="border-b-2 dark:border-dark-5 whitespace-nowrap text-center" >ACCIONES</th>
                                 </tr>
                             </thead>
@@ -47,6 +48,12 @@
                                             @endif
                                         </td>
 
+                                        <td class="dark:border-dark-5">
+                                            <small class="block">{{ $fase->tipoAccion->nombre ?? 'Todas' }}</small>
+                                            <small class="block text-gray-500">{{ $fase->tipoInstancia->nombre ?? 'Sin instancia' }}</small>
+                                            <small class="block text-gray-400">{{ $fase->institucion_activa }}</small>
+                                        </td>
+
                                         <td class="dark:border-dark-5 text-center">
                                             <div class="d-flex justify-content-center">
                                                 @if ($fase->estados_procesales->count() < 1)
@@ -66,7 +73,7 @@
                                     </tr>
                                 @empty
                                     <tr class="bg-gray-200 dark:bg-dark-1">
-                                        <td colspan="4">
+                                        <td colspan="5">
                                             <h6 class="text-center">    NO HAY FASES REGISTRADAS </h6>
                                         </td>
                                     </tr>
